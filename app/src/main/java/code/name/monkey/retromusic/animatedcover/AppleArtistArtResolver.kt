@@ -154,12 +154,13 @@ class AppleArtistArtResolver private constructor(context: Context) {
                     .firstOrNull { it.optString("video").startsWith("http") }
         }
         val video = clip?.optString("video")?.takeIf { it.startsWith("http") }
-        if (logoUrl == null && video == null) return null
 
         // The clip is a different picture from the still, with its own colours
         val colours = clip?.optJSONObject("previewFrame")?.takeIf { video != null } ?: hero
         val background = colours?.optString("bgColor").orEmpty().toArgb()
             ?: hero?.optString("bgColor").orEmpty().toArgb()
+        // No logo and no video: Apple's colour of the photograph is still worth having
+        if (logoUrl == null && video == null && background == null) return null
         val accent = colours?.optString("textColor1").orEmpty().toArgb() ?: background
         return Art(
             logoUrl = logoUrl,
@@ -300,7 +301,8 @@ class AppleArtistArtResolver private constructor(context: Context) {
 
     companion object {
         private const val TAG = "AppleArtistArt"
-        private const val PREFS = "apple_artist_art_cache"
+        // _v2: answers saved before colour-only results existed are not reused
+        private const val PREFS = "apple_artist_art_cache_v2"
         private const val LOGO_WIDTH = 1000
         private const val MAX_JSON = 4 * 1024 * 1024
         private const val MAX_HTML = 8 * 1024 * 1024
