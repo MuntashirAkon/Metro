@@ -954,6 +954,9 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
             } else if (artistPlayer == null) {
                 startArtistVideo(videoUrl, null)
             }
+        } else {
+            // No video: the page still takes Apple's colour of the photograph, when it has one
+            art.background?.let { applyAppleColor(it) }
         }
     }
 
