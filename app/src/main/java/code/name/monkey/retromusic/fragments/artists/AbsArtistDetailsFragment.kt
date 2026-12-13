@@ -1150,11 +1150,17 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
     }
 
     private fun extractColorsAndApplyGradient(key: String, bitmap: Bitmap) {
+        val darkTheme = context?.let { PageTone.isDarkTheme(it) } ?: true
         lifecycleScope.launch(Dispatchers.Default) {
-            val dominantColor = appleVideoColor ?: ArtistPaletteEngine.findDominantColorAtSubtitleRegion(
-                bitmap = bitmap,
-                startRatio = 0.68f,
-                endRatio = 0.78f
+            // Apple's colour is already made fit for the theme (applyAppleColor). The one taken
+            // from the photo is made fit the same way (see PageTone).
+            val dominantColor = appleVideoColor ?: PageTone.wash(
+                ArtistPaletteEngine.findDominantColorAtSubtitleRegion(
+                    bitmap = bitmap,
+                    startRatio = 0.68f,
+                    endRatio = 0.78f
+                ),
+                darkTheme
             )
 
             val gradientStops = ArtistPaletteEngine.buildSeamlessGradient(
