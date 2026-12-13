@@ -964,8 +964,8 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
     /** The page takes the colour of the video's first picture instead of the photo's. */
     private fun applyAppleColor(appleColor: Int) {
         if (_binding == null) return
-        // Apple's colour is made fit for the theme first (see PageTone), not used as it is
-        val background = PageTone.wash(appleColor, PageTone.isDarkTheme(requireContext()))
+        // A colour so light that the text would turn black is darkened just enough to keep it white
+        val background = PageTone.keepWhiteText(appleColor)
         appleVideoColor = background
         val stops = ArtistPaletteEngine.buildSeamlessGradient(
             blendColor = background,
@@ -1070,9 +1070,7 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
         if (!ArtistVideoStore.hasPoster(ctx, key)) return false
         val maxSide = minOf((resources.displayMetrics.widthPixels * 3) / 2, MAX_IMAGE_SIDE_PX)
         val poster = ArtistVideoStore.loadPoster(ctx, key, maxSide) ?: return false
-        entry.background?.let {
-            appleVideoColor = PageTone.wash(it, PageTone.isDarkTheme(ctx))
-        }
+        entry.background?.let { appleVideoColor = PageTone.keepWhiteText(it) }
         if (cachedBitmap === poster && hasExtractedColors && cachedGradientStops != null) {
             binding.image.setImageBitmap(poster)
             setColors(dominantBackgroundColor, cachedGradientStops!!)
@@ -1150,17 +1148,15 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
     }
 
     private fun extractColorsAndApplyGradient(key: String, bitmap: Bitmap) {
-        val darkTheme = context?.let { PageTone.isDarkTheme(it) } ?: true
         lifecycleScope.launch(Dispatchers.Default) {
-            // Apple's colour is already made fit for the theme (applyAppleColor). The one taken
-            // from the photo is made fit the same way (see PageTone).
-            val dominantColor = appleVideoColor ?: PageTone.wash(
+            // Apple's colour already went through PageTone.keepWhiteText (applyAppleColor); the
+            // one taken from the photo goes through it too
+            val dominantColor = appleVideoColor ?: PageTone.keepWhiteText(
                 ArtistPaletteEngine.findDominantColorAtSubtitleRegion(
                     bitmap = bitmap,
                     startRatio = 0.68f,
                     endRatio = 0.78f
-                ),
-                darkTheme
+                )
             )
 
             val gradientStops = ArtistPaletteEngine.buildSeamlessGradient(
