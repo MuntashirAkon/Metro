@@ -1,82 +1,45 @@
 package code.name.monkey.retromusic.util
 
-import android.content.Context
 import android.graphics.Color
-import android.util.TypedValue
 import androidx.core.graphics.ColorUtils
 
 /**
- * How a colour taken from artwork becomes the colour of a page, so that the page stays readable
- * in the app's current theme and is still clearly that artwork's colour. Same treatment as
- * BitChord's ArtworkPalette: the colour's hue is kept, the lightness is set to a fixed band and
- * the saturation is held in a range. A dark theme gives a deep tint of the hue, a light theme a
- * pale wash of it.
- *
- *  - [background]: an album page (the page is one flat tint).
- *  - [wash]: an artist page, whose colour carries on under the photograph. It follows the
- *    colour's own brightness inside a narrow band, so a bright photo does not end on a black page.
+ * A page colour that is so light the page's text turns black (the pages switch to black text
+ * above [TEXT_TURNS_BLACK]) is darkened with a see-through black layer, just far enough that the
+ * text stays white. Any other colour is left exactly as it is: no hue, saturation or lightness
+ * is changed, only black is laid over it.
  */
 object PageTone {
 
-    /**
-     * Chroma (max channel - min channel, 0..1) under which a colour is a grey as far as the eye
-     * is concerned, and above which it is a real colour. In between the tint fades in.
-     *
-     * Not HSL saturation: near white (and near black) HSL saturation is relative to the tiny
-     * range left, so an off-white such as #E9E3F1 reads as 40% saturated although its channels
-     * differ by 5%. Pulled down to a dark page, that faint cast turns into a clear purple.
-     */
-    private const val NEUTRAL_CHROMA = 0.04f
-    private const val CHROMATIC_CHROMA = 0.12f
+    /** The pages use black text above this luminance (same number as in the fragments). */
+    private const val TEXT_TURNS_BLACK = 0.45f
 
-    /** The theme's own dark/light, read the way the pages read it (colorSurface). */
-    fun isDarkTheme(context: Context): Boolean {
-        val tv = TypedValue()
-        val surface = if (context.theme.resolveAttribute(
-                com.google.android.material.R.attr.colorSurface, tv, true
-            )
-        ) tv.data else Color.BLACK
-        return ColorUtils.calculateLuminance(surface) < 0.5
+    /**
+     * How light the page may still be after the black layer. 0.35 is a 3:1 contrast with white
+     * text, which is what Apple uses; 0.45 would be the very least that keeps the text white,
+     * but white on that is hard to read.
+     */
+    private const val MAX_LUMINANCE = 0.35f
+
+    fun keepWhiteText(color: Int): Int {
+        if (ColorUtils.calculateLuminance(color) <= TEXT_TURNS_BLACK) return color
+        // The smallest black opacity that brings the colour down to MAX_LUMINANCE
+        var low = 0f
+        var high = 1f
+        repeat(16) {
+            val mid = (low + high) / 2f
+            if (ColorUtils.calculateLuminance(withBlack(color, mid)) > MAX_LUMINANCE) low = mid else high = mid
+        }
+        return withBlack(color, high)
     }
 
-    fun background(color: Int, dark: Boolean): Int =
-        if (dark) tone(color, 0.10f, 0.62f) { 0.18f }
-        else tone(color, 0.08f, 0.50f) { 0.91f }
-
-    fun wash(color: Int, dark: Boolean): Int =
-        if (dark) tone(color, 0.10f, 0.58f) { it.coerceIn(0.16f, 0.26f) }
-        else tone(color, 0.08f, 0.46f) { it.coerceIn(0.78f, 0.90f) }
-
-    /**
-     * How strongly the saturation is kept, by how far the lightness has to travel. A pastel pink
-     * is light only because it is mixed with white; carrying its saturation down to a dark page
-     * gives a deep maroon that looks nothing like the cover. The further the colour is darkened
-     * (or, in a light theme, lightened), the more of its saturation is let go, which is what
-     * leaves a pink cover with a muted mauve page. A colour that is already near the target
-     * keeps nearly all of it.
-     */
-    private const val SATURATION_FALLOFF = 0.65
-
-    private inline fun tone(color: Int, minSat: Float, maxSat: Float, lightness: (Float) -> Float): Int {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(color, hsl)
-        val hi = maxOf(Color.red(color), Color.green(color), Color.blue(color))
-        val lo = minOf(Color.red(color), Color.green(color), Color.blue(color))
-        val chroma = (hi - lo) / 255f
-        val tint = ((chroma - NEUTRAL_CHROMA) / (CHROMATIC_CHROMA - NEUTRAL_CHROMA)).coerceIn(0f, 1f)
-
-        val from = hsl[2]
-        val to = lightness(from).coerceIn(0f, 1f)
-        val travel = when {
-            to < from -> to / from.coerceAtLeast(0.0001f)
-            to > from -> (1f - to) / (1f - from).coerceAtLeast(0.0001f)
-            else -> 1f
-        }.coerceIn(0f, 1f)
-        val kept = Math.pow(travel.toDouble(), SATURATION_FALLOFF).toFloat()
-
-        // A grey stays a grey; a real colour is held inside [minSat, maxSat]
-        hsl[1] = (hsl[1] * kept).coerceIn(minSat, maxSat) * tint
-        hsl[2] = to
-        return ColorUtils.HSLToColor(hsl) or (0xFF shl 24)
+    /** [color] under a black layer of opacity [alpha] (0..1). */
+    private fun withBlack(color: Int, alpha: Float): Int {
+        val keep = 1f - alpha
+        return Color.rgb(
+            (Color.red(color) * keep).toInt(),
+            (Color.green(color) * keep).toInt(),
+            (Color.blue(color) * keep).toInt()
+        )
     }
 }
