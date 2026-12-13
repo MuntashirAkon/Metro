@@ -62,6 +62,7 @@ import code.name.monkey.retromusic.EXTRA_ALBUM_ID
 import code.name.monkey.retromusic.EXTRA_ARTIST_ID
 import code.name.monkey.retromusic.EXTRA_ARTIST_NAME
 import code.name.monkey.retromusic.R
+import code.name.monkey.retromusic.util.PageTone
 import code.name.monkey.retromusic.util.ensureSharedPageGround
 import code.name.monkey.retromusic.activities.tageditor.AbsTagEditorActivity
 import code.name.monkey.retromusic.activities.tageditor.AlbumTagEditorActivity
@@ -281,6 +282,10 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
         // ألوان Apple اللي بترجع من الـ API (bgColor) مش هي اللي Apple Music بتعرضها (اتأكدنا بالمقارنة)،
         // فمقفولة. Apple Music بتحسب لون الصفحة من الصورة نفسها (الفريم كله).
         private const val USE_APPLE_API_COLOR = false
+
+        // The page colour is deepened (dark theme) or paled (light theme) like BitChord does,
+        // keeping its hue. false = the colour taken from the cover as it is, like before.
+        private const val USE_PAGE_TONE = true
 
         // Shared cache instance for ExoPlayer to avoid locking issues
         private var simpleCache: SimpleCache? = null
@@ -1835,8 +1840,16 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
         }
     }
 
-    private fun setColors(backgroundColor: Int) {
+    private fun setColors(pageColor: Int) {
         if (_binding == null) return
+        // The colour taken from the cover is made fit for the theme (see PageTone). The adapted
+        // one is also kept as the page colour, so the app bar fade and the glass use the same.
+        val backgroundColor = if (USE_PAGE_TONE) {
+            PageTone.background(pageColor, PageTone.isDarkTheme(requireContext()))
+        } else {
+            pageColor
+        }
+        dominantBackgroundColor = backgroundColor
         binding.rootLayout.setBackgroundColor(backgroundColor)
         binding.appBarLayout?.setBackgroundColor(ColorUtils.setAlphaComponent(backgroundColor, 0))
         applyContrastingForegroundColor(backgroundColor)
