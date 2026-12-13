@@ -283,8 +283,8 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
         // فمقفولة. Apple Music بتحسب لون الصفحة من الصورة نفسها (الفريم كله).
         private const val USE_APPLE_API_COLOR = false
 
-        // The page colour is deepened (dark theme) or paled (light theme) like BitChord does,
-        // keeping its hue. false = the colour taken from the cover as it is, like before.
+        // A page colour so light that the text would turn black gets a see-through black layer,
+        // just enough to keep the text white. false = the colour as it is, like before.
         private const val USE_PAGE_TONE = true
 
         // Shared cache instance for ExoPlayer to avoid locking issues
@@ -1842,13 +1842,10 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
 
     private fun setColors(pageColor: Int) {
         if (_binding == null) return
-        // The colour taken from the cover is made fit for the theme (see PageTone). The adapted
-        // one is also kept as the page colour, so the app bar fade and the glass use the same.
-        val backgroundColor = if (USE_PAGE_TONE) {
-            PageTone.background(pageColor, PageTone.isDarkTheme(requireContext()))
-        } else {
-            pageColor
-        }
+        // A cover colour so light that the text would turn black is darkened just enough to keep
+        // it white (see PageTone). The darkened one is also kept as the page colour, so the app
+        // bar fade and the glass use the same.
+        val backgroundColor = if (USE_PAGE_TONE) PageTone.keepWhiteText(pageColor) else pageColor
         dominantBackgroundColor = backgroundColor
         binding.rootLayout.setBackgroundColor(backgroundColor)
         binding.appBarLayout?.setBackgroundColor(ColorUtils.setAlphaComponent(backgroundColor, 0))
