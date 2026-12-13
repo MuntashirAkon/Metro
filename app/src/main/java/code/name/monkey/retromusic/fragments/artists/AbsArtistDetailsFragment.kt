@@ -41,6 +41,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import code.name.monkey.retromusic.EXTRA_ALBUM_ID
 import code.name.monkey.retromusic.R
+import code.name.monkey.retromusic.util.PageTone
 import code.name.monkey.retromusic.util.ensureSharedPageGround
 import code.name.monkey.retromusic.adapter.album.HorizontalAlbumAdapter
 import code.name.monkey.retromusic.adapter.song.SimpleSongAdapter
@@ -961,8 +962,10 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
     }
 
     /** The page takes the colour of the video's first picture instead of the photo's. */
-    private fun applyAppleColor(background: Int) {
+    private fun applyAppleColor(appleColor: Int) {
         if (_binding == null) return
+        // Apple's colour is made fit for the theme first (see PageTone), not used as it is
+        val background = PageTone.wash(appleColor, PageTone.isDarkTheme(requireContext()))
         appleVideoColor = background
         val stops = ArtistPaletteEngine.buildSeamlessGradient(
             blendColor = background,
@@ -1067,7 +1070,9 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
         if (!ArtistVideoStore.hasPoster(ctx, key)) return false
         val maxSide = minOf((resources.displayMetrics.widthPixels * 3) / 2, MAX_IMAGE_SIDE_PX)
         val poster = ArtistVideoStore.loadPoster(ctx, key, maxSide) ?: return false
-        entry.background?.let { appleVideoColor = it }
+        entry.background?.let {
+            appleVideoColor = PageTone.wash(it, PageTone.isDarkTheme(ctx))
+        }
         if (cachedBitmap === poster && hasExtractedColors && cachedGradientStops != null) {
             binding.image.setImageBitmap(poster)
             setColors(dominantBackgroundColor, cachedGradientStops!!)
