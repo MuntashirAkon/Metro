@@ -578,4 +578,8 @@
     <string name="karaoke_busy">لسه بيجهز «%1$s»</string>
     <string name="karaoke_ready">الكاريوكي جاهز لأغنية «%1$s»</string>
     <string name="karaoke_failed">فشل الكاريوكي: %1$s</string>
+    <string name="karaoke_percent">%1$d%%</string>
+    <string name="karaoke_cancelled">تم الإيقاف</string>
+    <string name="karaoke_vocals">صوت المغني</string>
+    <string name="karaoke_music">صوت الموسيقى</string>
 </resources>

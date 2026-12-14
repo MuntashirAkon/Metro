@@ -572,4 +572,8 @@
     <string name="karaoke_busy">Still preparing “%1$s”</string>
     <string name="karaoke_ready">Karaoke is ready for “%1$s”</string>
     <string name="karaoke_failed">Karaoke failed: %1$s</string>
+    <string name="karaoke_percent">%1$d%%</string>
+    <string name="karaoke_cancelled">Stopped</string>
+    <string name="karaoke_vocals">Vocals level</string>
+    <string name="karaoke_music">Music level</string>
 </resources>

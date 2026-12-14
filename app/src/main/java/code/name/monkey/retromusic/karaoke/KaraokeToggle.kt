@@ -29,7 +29,9 @@ object KaraokeToggle {
                 toast(app, app.getString(R.string.karaoke_off))
             }
 
-            Karaoke.turnOnIfReady(app, song) -> {
+            Karaoke.turnOn(app, song) -> {
+                // No sliders from the menu: it takes the singing out.
+                Karaoke.vocalLevel = 0f
                 reload()
                 toast(app, app.getString(R.string.karaoke_on))
             }
@@ -45,19 +47,27 @@ object KaraokeToggle {
         }
     }
 
-    private fun onDone(context: Context, job: Karaoke.Job) {
+    /** For work started from the lyrics button: says how it ended. */
+    fun report(context: Context, job: Karaoke.Job) {
         val error = job.error
         if (error is CancellationException) return
         if (error != null) {
             toast(context, context.getString(R.string.karaoke_failed, error.localizedMessage ?: error.javaClass.simpleName))
-            return
+        } else {
+            toast(context, context.getString(R.string.karaoke_ready, job.song.title))
         }
+    }
+
+    private fun onDone(context: Context, job: Karaoke.Job) {
         // Switched over only if that song is still the one playing.
-        if (MusicPlayerRemote.currentSong.id == job.song.id && Karaoke.turnOnIfReady(context, job.song)) {
+        if (job.error == null && MusicPlayerRemote.currentSong.id == job.song.id &&
+            Karaoke.turnOn(context, job.song)
+        ) {
+            Karaoke.vocalLevel = 0f
             reload()
             toast(context, context.getString(R.string.karaoke_on))
         } else {
-            toast(context, context.getString(R.string.karaoke_ready, job.song.title))
+            report(context, job)
         }
     }
 

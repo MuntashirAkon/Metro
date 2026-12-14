@@ -225,13 +225,13 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/playbackControlsFragment" />
 
-    <!-- Translate button of the lyrics (Apple Music): a translucent circle at the bottom right of
+    <!-- Translate button of the lyrics (Apple Music): a translucent circle at the bottom left of
          the lyrics. Only visible while the lyrics are open. Faded = translation off. -->
     <ImageButton
         android:id="@+id/translateButton"
         android:layout_width="34dp"
         android:layout_height="34dp"
-        android:layout_marginEnd="30dp"
+        android:layout_marginStart="30dp"
         android:layout_marginBottom="10dp"
         android:background="@drawable/bg_blur_circle_button"
         android:contentDescription="@string/lyrics_translate"
@@ -239,8 +239,68 @@
         android:scaleType="fitCenter"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/lyricsView"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:srcCompat="@drawable/ic_translate_lyrics"
         app:tint="@android:color/white" />
+
+    <!-- Karaoke button, bottom right of the lyrics: pulses with a percentage while the song is
+         separated, then opens the two levels above it. -->
+    <FrameLayout
+        android:id="@+id/karaokeButton"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="30dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_blur_circle_button"
+        android:contentDescription="@string/karaoke"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/lyricsView"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <ImageView
+            android:id="@+id/karaokeIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/ic_karaoke"
+            app:tint="@android:color/white" />
+
+        <TextView
+            android:id="@+id/karaokePercent"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:textColor="@android:color/white"
+            android:textSize="10dp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/karaokeLevels"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="26dp"
+        android:layout_marginBottom="10dp"
+        android:layoutDirection="ltr"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/karaokeButton"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <code.name.monkey.retromusic.karaoke.KaraokeLevelView
+            android:id="@+id/karaokeVocals"
+            android:layout_width="42dp"
+            android:layout_height="150dp"
+            android:contentDescription="@string/karaoke_vocals" />
+
+        <code.name.monkey.retromusic.karaoke.KaraokeLevelView
+            android:id="@+id/karaokeMusic"
+            android:layout_width="42dp"
+            android:layout_height="150dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/karaoke_music" />
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

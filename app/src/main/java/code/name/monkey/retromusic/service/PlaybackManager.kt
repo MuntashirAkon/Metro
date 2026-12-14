@@ -3,6 +3,7 @@ package code.name.monkey.retromusic.service
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import code.name.monkey.retromusic.karaoke.KaraokePlayback
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.service.playback.Playback
 import code.name.monkey.retromusic.util.PreferenceUtil
@@ -12,6 +13,9 @@ class PlaybackManager(val context: Context) {
 
     var playback: Playback? = null
     private var playbackLocation = PlaybackLocation.LOCAL
+
+    /** The player under the karaoke switch. */
+    private val engine get() = (playback as? KaraokePlayback)?.engine
 
     val isLocalPlayback get() = playbackLocation == PlaybackLocation.LOCAL
 
@@ -48,8 +52,9 @@ class PlaybackManager(val context: Context) {
             } else {
                 openAudioEffectSession()
                 if (playbackLocation == PlaybackLocation.LOCAL) {
-                    if (playback is CrossFadePlayer) {
-                        if (!(playback as CrossFadePlayer).isCrossFading) {
+                    val engine = engine
+                    if (engine is CrossFadePlayer) {
+                        if (!engine.isCrossFading) {
                             AudioFader.startFadeAnimator(playback!!, true)
                         }
                     } else {
@@ -103,19 +108,19 @@ class PlaybackManager(val context: Context) {
     fun maybeSwitchToCrossFade(crossFadeDuration: Int): Boolean {
         /* Switch to MultiPlayer if CrossFade duration is 0 and
                 Playback is not an instance of MultiPlayer */
-        if (playback !is MultiPlayer && crossFadeDuration == 0) {
+        if (engine !is MultiPlayer && crossFadeDuration == 0) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
-            playback = MultiPlayer(context)
+            playback = KaraokePlayback(context, MultiPlayer(context))
             return true
-        } else if (playback !is CrossFadePlayer && crossFadeDuration > 0) {
+        } else if (engine !is CrossFadePlayer && crossFadeDuration > 0) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
-            playback = CrossFadePlayer(context)
+            playback = KaraokePlayback(context, CrossFadePlayer(context))
             return true
         }
         return false
@@ -164,11 +169,12 @@ class PlaybackManager(val context: Context) {
 
     private fun createLocalPlayback(): Playback {
         // Set MultiPlayer when crossfade duration is 0 i.e. off
-        return if (PreferenceUtil.crossFadeDuration == 0) {
+        val engine = if (PreferenceUtil.crossFadeDuration == 0) {
             MultiPlayer(context)
         } else {
             CrossFadePlayer(context)
         }
+        return KaraokePlayback(context, engine)
     }
 
     fun setPlaybackSpeedPitch(playbackSpeed: Float, playbackPitch: Float) {

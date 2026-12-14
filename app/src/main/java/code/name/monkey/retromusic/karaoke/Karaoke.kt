@@ -17,7 +17,7 @@ import java.util.concurrent.CancellationException
  */
 object Karaoke {
     private const val TAG = "Karaoke"
-    private const val MAX_CACHE_BYTES = 300L * 1024 * 1024
+    private const val MAX_CACHE_BYTES = 500L * 1024 * 1024
 
     enum class Stage { DOWNLOADING, PREPARING }
 
@@ -30,33 +30,56 @@ object Karaoke {
         var finished = false
     }
 
-    /** Original uri -> karaoke file, for the songs it is turned on for. */
-    private val active = ConcurrentHashMap<String, File>()
+    /** The two files of a separated song. */
+    data class Stems(val music: File, val vocals: File)
+
+    /** Original uri -> its stems, for the songs karaoke is on for. */
+    private val active = ConcurrentHashMap<String, Stems>()
+
+    /** The levels the two parts are mixed at, 0..1. */
+    @Volatile var musicLevel = 1f
+    @Volatile var vocalLevel = 1f
     private val main = Handler(Looper.getMainLooper())
 
     var job: Job? = null
         private set
 
-    /** What the player should open for [path]. */
-    fun resolve(path: String): String = active[path]?.takeIf { it.exists() }?.absolutePath ?: path
+    fun isActive(uri: String): Boolean = activeStems(uri) != null
 
-    fun isOn(song: Song): Boolean = active.containsKey(song.uri.toString())
+    fun activeStems(uri: String): Stems? =
+        active[uri]?.takeIf { it.music.exists() && it.vocals.exists() }
+
+    fun isOn(song: Song): Boolean = isActive(song.uri.toString())
 
     fun turnOff(song: Song) {
         active.remove(song.uri.toString())
     }
 
-    /** Turns karaoke on if this song's version is already made. */
-    fun turnOnIfReady(context: Context, song: Song): Boolean {
-        val file = fileFor(context, song)
-        if (!file.exists()) return false
-        file.setLastModified(System.currentTimeMillis())
-        active[song.uri.toString()] = file
+    /** Stems that could not be played. */
+    fun discard(stems: Stems) {
+        active.entries.removeAll { it.value == stems }
+        stems.music.delete()
+        stems.vocals.delete()
+    }
+
+    fun isReady(context: Context, song: Song): Boolean =
+        filesFor(context, song).let { it.music.exists() && it.vocals.exists() }
+
+    /** Turns karaoke on if this song has already been separated. */
+    fun turnOn(context: Context, song: Song): Boolean {
+        if (!isReady(context, song)) return false
+        val stems = filesFor(context, song)
+        stems.music.setLastModified(System.currentTimeMillis())
+        stems.vocals.setLastModified(System.currentTimeMillis())
+        active[song.uri.toString()] = stems
         return true
     }
 
-    private fun fileFor(context: Context, song: Song) =
-        File(File(context.filesDir, "karaoke"), "${song.id}-${song.dateModified}.m4a")
+    private fun filesFor(context: Context, song: Song): Stems {
+        val directory = File(context.filesDir, "karaoke")
+        val name = "${song.id}-${song.dateModified}"
+        return Stems(File(directory, "$name.music.m4a"), File(directory, "$name.vocals.m4a"))
+    }
 
     /** Makes the version on a thread of its own; [onDone] runs on the main thread. */
     fun prepare(context: Context, song: Song, onDone: (Job) -> Unit) {
@@ -67,11 +90,12 @@ object Karaoke {
             val lock = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Metro:karaoke")
             lock.acquire(20 * 60 * 1000L)
-            val target = fileFor(app, song)
-            val part = File(target.path + ".part")
+            val target = filesFor(app, song)
+            val music = File(target.music.path + ".part")
+            val vocals = File(target.vocals.path + ".part")
             var failure: Throwable? = null
             try {
-                target.parentFile?.mkdirs()
+                target.music.parentFile?.mkdirs()
                 val checkCancelled = { if (current.cancelled) throw CancellationException() }
                 SpleeterModel.open(app, checkCancelled) {
                     current.stage = Stage.DOWNLOADING
@@ -80,15 +104,18 @@ object Karaoke {
                     current.progress = 0f
                     current.stage = Stage.PREPARING
                     KaraokeRenderer(app, model, checkCancelled) { current.progress = it }
-                        .render(song.uri, part)
+                        .render(song.uri, music, vocals)
                 }
-                if (!part.renameTo(target)) throw java.io.IOException("Could not save the file")
+                if (!music.renameTo(target.music) || !vocals.renameTo(target.vocals)) {
+                    throw java.io.IOException("Could not save the files")
+                }
                 trim(target)
             } catch (e: Throwable) {
                 Log.w(TAG, "karaoke failed", e)
                 failure = e
             } finally {
-                part.delete()
+                music.delete()
+                vocals.delete()
                 if (lock.isHeld) lock.release()
             }
             main.post {
@@ -100,13 +127,22 @@ object Karaoke {
         }, "karaoke").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
     }
 
-    /** Oldest versions go first once they take too much room. */
-    private fun trim(newest: File) {
-        val files = newest.parentFile?.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+    /** Oldest songs go first once they take too much room. */
+    private fun trim(newest: Stems) {
+        val files = newest.music.parentFile?.listFiles() ?: return
+        // Left by the first version of karaoke, which kept one file.
+        files.filter { !it.name.endsWith(".music.m4a") && !it.name.endsWith(".vocals.m4a") }
+            .forEach { if (!it.name.endsWith(".part")) it.delete() }
         var total = 0L
-        files.forEach { file ->
-            total += file.length()
-            if (total > MAX_CACHE_BYTES && file != newest && !active.containsValue(file)) file.delete()
-        }
+        files.filter { it.name.endsWith(".music.m4a") }
+            .sortedByDescending { it.lastModified() }
+            .forEach { music ->
+                val stems = Stems(music, File(music.path.removeSuffix(".music.m4a") + ".vocals.m4a"))
+                total += stems.music.length() + stems.vocals.length()
+                if (total > MAX_CACHE_BYTES && stems != newest && !active.containsValue(stems)) {
+                    stems.music.delete()
+                    stems.vocals.delete()
+                }
+            }
     }
 }

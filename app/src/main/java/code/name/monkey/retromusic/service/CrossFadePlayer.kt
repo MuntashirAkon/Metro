@@ -10,6 +10,7 @@ import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.extensions.showToast
 import code.name.monkey.retromusic.extensions.uri
 import code.name.monkey.retromusic.helper.MusicPlayerRemote
+import code.name.monkey.retromusic.karaoke.Karaoke
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.service.AudioFader.Companion.createFadeAnimator
 import code.name.monkey.retromusic.service.playback.Playback.PlaybackCallbacks
@@ -308,7 +309,10 @@ class CrossFadePlayer(context: Context) : LocalPlayback(context) {
                 // Switch to other player (Crossfade) only if next song exists
                 // If we get an empty song it's can be because the app was cleared from background
                 // And MusicPlayerRemote don't have access to MusicService
-                if (nextSong != null && nextSong != Song.emptySong) {
+                if (nextSong != null && Karaoke.isActive(nextSong.uri.toString())) {
+                    // Plays from its stems, after this one ends: no crossfade.
+                    nextDataSource = null
+                } else if (nextSong != null && nextSong != Song.emptySong) {
                     nextDataSource = null
                     setDataSourceImpl(player, nextSong.uri.toString()) { success ->
                         if (success) switchPlayer()

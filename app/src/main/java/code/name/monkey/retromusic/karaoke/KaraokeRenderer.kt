@@ -12,7 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteOrder
 
-/** Decodes a song, takes the voice out and writes the rest as AAC. */
+/** Decodes a song and writes its music and its singing as two AAC files. */
 class KaraokeRenderer(
     private val context: Context,
     private val model: SpleeterModel,
@@ -20,10 +20,11 @@ class KaraokeRenderer(
     private val onProgress: (Float) -> Unit,
 ) {
 
-    fun render(source: Uri, target: File) {
+    fun render(source: Uri, music: File, vocals: File) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
-        var writer: AacWriter? = null
+        var musicWriter: AacWriter? = null
+        var vocalWriter: AacWriter? = null
         try {
             extractor.setDataSource(context, source, null)
             val track = (0 until extractor.trackCount).firstOrNull {
@@ -78,9 +79,12 @@ class KaraokeRenderer(
                         var rate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         halve = rate > 48_000
                         if (halve) rate /= 2
-                        val aac = AacWriter(target, rate)
-                        writer = aac
-                        remover = VocalRemover(model::estimate, aac::write)
+                        val first = AacWriter(music, rate).also { musicWriter = it }
+                        val second = AacWriter(vocals, rate).also { vocalWriter = it }
+                        remover = VocalRemover(model::estimate) { rest, sung, frames ->
+                            first.write(rest, frames)
+                            second.write(sung, frames)
+                        }
                     }
                     if (halve) {
                         // Hi-res files: AAC and the model both want 48 kHz at most.
@@ -98,11 +102,13 @@ class KaraokeRenderer(
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
             (remover ?: throw IOException("Nothing could be decoded")).finish()
-            writer!!.finish()
+            musicWriter!!.finish()
+            vocalWriter!!.finish()
         } finally {
             runCatching { decoder?.stop() }
             decoder?.release()
-            writer?.release()
+            musicWriter?.release()
+            vocalWriter?.release()
             extractor.release()
         }
     }

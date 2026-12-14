@@ -61,6 +61,7 @@ import code.name.monkey.retromusic.glide.RetroGlideExtension
 import code.name.monkey.retromusic.glide.RetroGlideExtension.simpleSongCoverOptions
 import code.name.monkey.retromusic.glide.crossfadeListener
 import code.name.monkey.retromusic.helper.MusicPlayerRemote
+import code.name.monkey.retromusic.karaoke.KaraokePanel
 import code.name.monkey.retromusic.lyrics.download.LyricsRevision
 import code.name.monkey.retromusic.lyrics.translate.LyricsTranslationController
 import code.name.monkey.retromusic.lyrics.word.AppleLyricsView
@@ -183,11 +184,25 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             )
             translation?.panelVisible = false
         }
+        setUpKaraoke()
         setUpSubFragments()
         setUpPlayerToolbar()
         setUpCircleButtons()
         binding.playerToolbar.drawAboveSystemBars()
         setUpFullCover()
+    }
+
+    // The karaoke button of the lyrics (portrait only, like the translate button)
+    private fun setUpKaraoke() {
+        val b = _binding ?: return
+        karaoke = KaraokePanel(
+            b.karaokeButton ?: return,
+            b.karaokeIcon ?: return,
+            b.karaokePercent ?: return,
+            b.karaokeLevels ?: return,
+            b.karaokeVocals ?: return,
+            b.karaokeMusic ?: return,
+        )
     }
 
     private fun setUpFullCover() {
@@ -353,6 +368,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         val duration = if (animate) 350L else 0L
         panel = which
         translation?.panelVisible = which == Panel.LYRICS
+        karaoke?.panelVisible = which == Panel.LYRICS
         val shown: View = if (which == Panel.QUEUE) list else lyrics
         val hidden: View = if (which == Panel.QUEUE) lyrics else list
 
@@ -377,6 +393,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     private fun hidePanelContent(duration: Long) {
         translation?.panelVisible = false
+        karaoke?.panelVisible = false
         listOfNotNull<View>(_binding?.queueRecyclerView, _binding?.lyricsView).forEach { v ->
             v.animate().cancel()
             v.animate().setStartDelay(0).alpha(0f).setDuration(duration * 2 / 3)
@@ -388,6 +405,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     // ---- Lyrics ---------------------------------------------------------------------------
     private var lyricsConfigured = false
     private var translation: LyricsTranslationController? = null
+    private var karaoke: KaraokePanel? = null
     private var lyricsLoadJob: Job? = null
     private var lyricsLoadedSongId = -1L // song whose lyrics are on the view
     private var lyricsRevisionSeen = LyricsRevision.value
@@ -928,6 +946,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
                 ?.scrollToPositionWithOffset(MusicPlayerRemote.position + 1, 0)
         }
         loadLyrics() // preload: ready before the lyrics button is pressed
+        karaoke?.onSongChanged()
     }
 
     private fun startBackgroundMotion() {
@@ -1013,6 +1032,8 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     override fun onDestroyView() {
         translation?.clear()
         translation = null
+        karaoke?.release()
+        karaoke = null
         lyricsLoadJob?.cancel()
         lyricsLoadJob = null
         lyricsConfigured = false

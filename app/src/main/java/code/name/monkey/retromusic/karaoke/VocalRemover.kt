@@ -13,8 +13,8 @@ import kotlin.math.sqrt
 
 /**
  * Takes interleaved stereo floats in with [push] and hands the same audio,
- * without the singing, to [emit], in order and at the same length once
- * [finish] has been called.
+ * split into the music and the singing, to [emit], in order and at the same
+ * length once [finish] has been called.
  *
  * [estimate] is the model: magnitudes laid out channel, frame, bin
  * (2 x [BLOCK] x [MODEL_BINS]) in, the voice's and the band's estimates out,
@@ -22,7 +22,7 @@ import kotlin.math.sqrt
  */
 class VocalRemover(
     private val estimate: (magnitude: FloatArray, voice: FloatArray, band: FloatArray) -> Unit,
-    private val emit: (samples: FloatArray, frames: Int) -> Unit,
+    private val emit: (music: FloatArray, vocals: FloatArray, frames: Int) -> Unit,
 ) {
     private val fft = Fft(N_FFT)
     private val window = FloatArray(N_FFT) { (0.5 - 0.5 * cos(2.0 * PI * it / N_FFT)).toFloat() }
@@ -180,16 +180,17 @@ class VocalRemover(
         }
     }
 
-    /** Hands out the music minus the voice up to absolute frame [until]. */
+    /** Hands out the music minus the voice, and the voice, up to absolute frame [until]. */
     private fun flush(until: Long) {
         val frames = (until - emitted).toInt()
         if (frames <= 0) return
         val at = ((emitted - mixBase) * 2).toInt()
         val out = FloatArray(frames * 2) { mix[at + it] - voice[it] }
+        val sung = voice.copyOf(frames * 2)
         System.arraycopy(voice, frames * 2, voice, 0, voice.size - frames * 2)
         voice.fill(0f, voice.size - frames * 2, voice.size)
         emitted = until
-        emit(out, frames)
+        emit(out, sung, frames)
     }
 
     /** Radix-2 complex FFT; the inverse is left unscaled. */
