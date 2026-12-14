@@ -92,6 +92,14 @@ class HomeFragment :
     // so nothing is inflated or reloaded and the return is instant.
     private var cachedRoot: View? = null
     private var pageBuilt = false
+    // true when onCreateView handed back the kept view
+    private var viewReused = false
+    // search already has its own return animation: don't stack our fade on top of it
+    private var openedSearch = false
+
+    // what the history / favourites looked like the last time the sections were loaded
+    private var lastHistoryKey: List<Long>? = null
+    private var lastFavoritesKey: List<Long>? = null
 
     // these live on the fragment, which stays on the back stack while another screen is open
     private var openedFromHome = false
@@ -102,6 +110,7 @@ class HomeFragment :
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View? {
+        viewReused = cachedRoot != null
         cachedRoot?.let { cached ->
             // still attached if we were re-opened while the old exit animation runs
             (cached.parent as? ViewGroup)?.removeView(cached)
@@ -167,6 +176,16 @@ class HomeFragment :
         // adapters ignore data identical to what they already show, so nothing is redrawn.
         observeData()
 
+        // the kept view gets no fragment transition, so fade it in ourselves. A plain view
+        // animation on the content can't leave it stuck half faded.
+        if (viewReused && !openedFromHome && !openedSearch) {
+            binding.contentContainer.startAnimation(
+                AnimationUtils.loadAnimation(requireContext(), R.anim.home_reenter)
+            )
+        }
+
+        openedSearch = false
+
         postponeEnterTransition()
         view.doOnPreDraw { startPostponedEnterTransition() }
     }
@@ -181,6 +200,23 @@ class HomeFragment :
         libraryViewModel.getAlbums().observe(viewLifecycleOwner) { renderPinned() }
         libraryViewModel.getArtists().observe(viewLifecycleOwner) { renderPinned() }
         libraryViewModel.getPlaylists().observe(viewLifecycleOwner) { renderPinned() }
+        observeChanges()
+    }
+
+    /** Reloads the sections when the history or the favourites really change in the database. */
+    private fun observeChanges() {
+        libraryViewModel.historyChanges().observe(viewLifecycleOwner) { songs ->
+            val key = songs.map { it.id }
+            val changed = lastHistoryKey != null && lastHistoryKey != key
+            lastHistoryKey = key
+            if (changed) libraryViewModel.forceReload(ReloadType.HomeSections)
+        }
+        libraryViewModel.favorites().observe(viewLifecycleOwner) { songs ->
+            val key = songs.map { it.id }
+            val changed = lastFavoritesKey != null && lastFavoritesKey != key
+            lastFavoritesKey = key
+            if (changed) libraryViewModel.forceReload(ReloadType.HomeSections)
+        }
     }
 
     // ---------------------------------------------------------------- tiles
@@ -493,6 +529,7 @@ class HomeFragment :
 
         // Tap anywhere on the pill -> search (same destination the old search icon used)
         binding.searchBar.setOnClickListener {
+            openedSearch = true
             findNavController().navigate(R.id.action_search, null, navOptions)
         }
 
