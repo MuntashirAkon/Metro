@@ -58,6 +58,8 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
 
         setupNavigationController()
         setupDrawerMenu()
+        // reload the library (Recently added, ...) when the device's music changes
+        addMusicServiceEventListener(libraryViewModel)
 
         WhatsNewFragment.showChangeLog(this)
     }
