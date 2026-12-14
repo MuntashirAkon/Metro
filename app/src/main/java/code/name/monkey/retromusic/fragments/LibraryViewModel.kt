@@ -362,6 +362,9 @@ class LibraryViewModel(
 
     fun favorites() = repository.favorites()
 
+    /** Read-only live history, for screens that only need to know when it changes. */
+    fun historyChanges() = repository.observableHistorySongs()
+
     fun clearSearchResult() {
         searchResults.value = emptyList()
     }
