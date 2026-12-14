@@ -563,4 +563,13 @@
     <string name="you_will_be_forwarded_to_the_issue_tracker_website">You will be forwarded to the issue tracker website.</string>
     <string name="your_account_data_is_only_used_for_authentication">Your account data is only used for authentication.</string>
     <string name="could_not_write_tags_to_file">Could not write tags to the music file!</string>
+    <string name="karaoke">Karaoke (remove vocals)</string>
+    <string name="karaoke_on">Karaoke on</string>
+    <string name="karaoke_off">Karaoke off</string>
+    <string name="karaoke_downloading">Downloading the voice model (once)… %1$d%%</string>
+    <string name="karaoke_preparing">Removing the vocals… %1$d%%</string>
+    <string name="karaoke_background">Continue in background</string>
+    <string name="karaoke_busy">Still preparing “%1$s”</string>
+    <string name="karaoke_ready">Karaoke is ready for “%1$s”</string>
+    <string name="karaoke_failed">Karaoke failed: %1$s</string>
 </resources>

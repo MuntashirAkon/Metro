@@ -1224,6 +1224,21 @@ class MusicService : MediaBrowserServiceCompat(),
         }
     }
 
+    /** Opens the current song again where it was: karaoke was turned on or off. */
+    @Synchronized
+    fun reloadCurrentSource() {
+        val wasPlaying = isPlaying
+        val progress = songProgressMillis
+        playbackManager.setDataSource(currentSong, true) { success ->
+            if (success) {
+                if (progress > 0) seek(progress)
+                if (wasPlaying) play()
+                prepareNextImpl()
+            }
+            notifyChange(PLAY_STATE_CHANGED)
+        }
+    }
+
     fun switchToLocalPlayback() {
         playbackManager.switchToLocalPlayback(this::restorePlaybackState)
     }

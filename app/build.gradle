@@ -139,6 +139,9 @@ dependencies {
 
     implementation "com.squareup.okhttp3:okhttp:4.10.0"
 
+    // Karaoke: runs the vocal separation model
+    implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+
     // Glass effect (backdrop blur)
     implementation 'com.github.Dimezis:BlurView:version-2.0.3'
 }

@@ -569,4 +569,13 @@
     <string name="you_have_to_select_at_least_one_category">عليك اختيار فئة واحدة على الأقل.</string>
     <string name="you_will_be_forwarded_to_the_issue_tracker_website">سيتم تحويلك الى صفحة سجل الاخطاء</string>
     <string name="your_account_data_is_only_used_for_authentication">بيانات حسابك تستخدم لتوثيق فقط.</string>
+    <string name="karaoke">كاريوكي (إزالة صوت المغني)</string>
+    <string name="karaoke_on">تم تشغيل الكاريوكي</string>
+    <string name="karaoke_off">تم إيقاف الكاريوكي</string>
+    <string name="karaoke_downloading">جارٍ تنزيل موديل الصوت (مرة واحدة)… %1$d%%</string>
+    <string name="karaoke_preparing">جارٍ إزالة صوت المغني… %1$d%%</string>
+    <string name="karaoke_background">الاستمرار في الخلفية</string>
+    <string name="karaoke_busy">لسه بيجهز «%1$s»</string>
+    <string name="karaoke_ready">الكاريوكي جاهز لأغنية «%1$s»</string>
+    <string name="karaoke_failed">فشل الكاريوكي: %1$s</string>
 </resources>

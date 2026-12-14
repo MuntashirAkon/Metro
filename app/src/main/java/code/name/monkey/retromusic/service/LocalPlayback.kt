@@ -17,6 +17,7 @@ import androidx.media.AudioManagerCompat
 import code.name.monkey.appthemehelper.util.VersionUtils
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.extensions.showToast
+import code.name.monkey.retromusic.karaoke.Karaoke
 import code.name.monkey.retromusic.service.playback.Playback
 import code.name.monkey.retromusic.util.PreferenceUtil.isAudioFocusEnabled
 import code.name.monkey.retromusic.util.PreferenceUtil.playbackPitch
@@ -120,10 +121,12 @@ abstract class LocalPlayback(val context: Context) : Playback, MediaPlayer.OnErr
     ) {
         player.reset()
         try {
-            if (path.startsWith("content://")) {
-                player.setDataSource(context, path.toUri())
+            // The karaoke version instead, when it is on for this song.
+            val source = Karaoke.resolve(path)
+            if (source.startsWith("content://")) {
+                player.setDataSource(context, source.toUri())
             } else {
-                player.setDataSource(path)
+                player.setDataSource(source)
             }
             player.setAudioAttributes(
                 AudioAttributes.Builder()

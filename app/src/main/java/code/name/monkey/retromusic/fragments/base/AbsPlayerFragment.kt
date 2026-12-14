@@ -43,6 +43,7 @@ import code.name.monkey.retromusic.EXTRA_ARTIST_ID
 import code.name.monkey.retromusic.EXTRA_ARTIST_NAME
 import code.name.monkey.retromusic.adapter.ArtistPickerAdapter
 import code.name.monkey.retromusic.extensions.hide
+import code.name.monkey.retromusic.karaoke.KaraokeToggle
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.activities.MainActivity
 import code.name.monkey.retromusic.activities.tageditor.AbsTagEditorActivity
@@ -198,6 +199,11 @@ abstract class AbsPlayerFragment(@LayoutRes layout: Int) : AbsMusicServiceFragme
 
             R.id.action_show_lyrics -> {
                 goToLyrics(requireActivity())
+                return true
+            }
+
+            R.id.action_karaoke -> {
+                KaraokeToggle.toggle(requireContext())
                 return true
             }
 
