@@ -26,17 +26,27 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Generate Keystore
+      # The same key every time, so a new build installs over the old one.
+      # KEYSTORE_BASE64 is a repository secret: the keystore file in base64.
+      - name: Prepare Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          keytool -genkey -v \
-            -keystore keystore.jks \
-            -alias metro-release \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass 01011412881 \
-            -keypass 01011412881 \
-            -dname "CN=Metro, OU=App, O=App, L=Cairo, S=Cairo, C=EG"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > keystore.jks
+            keytool -list -keystore keystore.jks -storepass 01011412881 -alias metro-release
+          else
+            echo "::warning::KEYSTORE_BASE64 is not set. Signing with a throwaway key: this APK will not install over an older one."
+            keytool -genkey -v \
+              -keystore keystore.jks \
+              -alias metro-release \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass 01011412881 \
+              -keypass 01011412881 \
+              -dname "CN=Metro, OU=App, O=App, L=Cairo, S=Cairo, C=EG"
+          fi
 
       - name: Build Release APK
         run: ./gradlew assembleRelease --stacktrace
