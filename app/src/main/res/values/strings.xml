@@ -576,4 +576,15 @@
     <string name="karaoke_cancelled">Stopped</string>
     <string name="karaoke_vocals">Vocals level</string>
     <string name="karaoke_music">Music level</string>
+    <string name="pref_title_karaoke_model">Karaoke model</string>
+    <string name="pref_karaoke_model_light">Light (faster)</string>
+    <string name="pref_karaoke_model_quality">High quality (slower, needs a strong phone)</string>
+    <string-array name="pref_karaoke_model_titles">
+        <item>@string/pref_karaoke_model_light</item>
+        <item>@string/pref_karaoke_model_quality</item>
+    </string-array>
+    <string-array name="pref_karaoke_model_values" translatable="false">
+        <item>light</item>
+        <item>quality</item>
+    </string-array>
 </resources>

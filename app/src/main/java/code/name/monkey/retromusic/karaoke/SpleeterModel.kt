@@ -1,35 +1,72 @@
 package code.name.monkey.retromusic.karaoke
 
-import android.content.Context
 import org.tensorflow.lite.Interpreter
-import java.io.DataInputStream
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
+import kotlin.math.sqrt
 
 /**
- * Spleeter's two stems, converted to TensorFlow Lite by the Square project and
- * published with its releases. Fetched once, checked against its hash, and
- * kept in the app's files.
+ * Spleeter's two stems, converted to TensorFlow Lite by the Square project.
+ * It estimates the magnitudes of the voice and of the band up to 11 kHz; the
+ * voice is the mix under the soft mask the two make.
  */
 class SpleeterModel private constructor(
     private val voice: Interpreter,
     private val band: Interpreter,
-) : AutoCloseable {
+) : Separator {
 
-    private val size = 2 * VocalRemover.BLOCK * VocalRemover.MODEL_BINS * 4
-    private val input = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
-    private val output = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+    override val nFft = 4096
+    override val core = 96
+    override val context = 16
 
-    fun estimate(magnitude: FloatArray, voiceOut: FloatArray, bandOut: FloatArray) {
+    private val size = 2 * block * MODEL_BINS
+    private val magnitude = FloatArray(size)
+    private val voiceEstimate = FloatArray(size)
+    private val bandEstimate = FloatArray(size)
+    private val input = ByteBuffer.allocateDirect(size * 4).order(ByteOrder.nativeOrder())
+    private val output = ByteBuffer.allocateDirect(size * 4).order(ByteOrder.nativeOrder())
+
+    override fun separate(spectra: Array<FloatArray>) {
+        for (t in 0 until block) {
+            val spectrum = spectra[t]
+            for (c in 0 until 2) {
+                val to = (c * block + t) * MODEL_BINS
+                for (f in 0 until MODEL_BINS) {
+                    val a = spectrum[2 * c * BINS + f]
+                    val b = spectrum[(2 * c + 1) * BINS + f]
+                    magnitude[to + f] = sqrt(a * a + b * b)
+                }
+            }
+        }
         input.clear()
         input.asFloatBuffer().put(magnitude)
-        run(voice, voiceOut)
-        run(band, bandOut)
+        run(voice, voiceEstimate)
+        run(band, bandEstimate)
+        for (t in 0 until block) mask(spectra[t], t)
+    }
+
+    private fun mask(spectrum: FloatArray, t: Int) {
+        for (c in 0 until 2) {
+            val from = (c * block + t) * MODEL_BINS
+            val real = 2 * c * BINS
+            val imaginary = real + BINS
+            var top = 0f
+            for (f in 0 until MODEL_BINS) {
+                val v = voiceEstimate[from + f] * voiceEstimate[from + f]
+                val b = bandEstimate[from + f] * bandEstimate[from + f]
+                val mask = (v + EPSILON / 2) / (v + b + EPSILON)
+                if (f >= MODEL_BINS - TOP_BINS) top += mask
+                spectrum[real + f] *= mask
+                spectrum[imaginary + f] *= mask
+            }
+            // The model stops at 11 kHz; its highest bins' mask carries on up.
+            top /= TOP_BINS
+            for (f in MODEL_BINS until BINS) {
+                spectrum[real + f] *= top
+                spectrum[imaginary + f] *= top
+            }
+        }
     }
 
     private fun run(model: Interpreter, into: FloatArray) {
@@ -46,86 +83,20 @@ class SpleeterModel private constructor(
     }
 
     companion object {
-        private const val URL_ =
-            "https://github.com/Lelonio/Square/releases/download/stems-1/spleeter_2stems_128.bin"
-        private const val SIZE = 39_339_964L
-        private const val SHA256 = "170273945af2a6398717797e0ca900e95875ccf3ae0b874816e67038632eb0c3"
+        private const val BINS = VocalRemover.BINS
+        private const val MODEL_BINS = 1024
+        private const val TOP_BINS = 128
+        private const val EPSILON = 1e-10f
         private const val THREADS = 2
 
-        /** Downloads the model if it is not here yet, and loads it. */
-        fun open(context: Context, checkCancelled: () -> Unit, onDownload: (Float) -> Unit): SpleeterModel {
-            val directory = File(context.filesDir, "karaoke-model").apply { mkdirs() }
-            val voice = File(directory, "voice.tflite")
-            val band = File(directory, "band.tflite")
-            val done = File(directory, "ready")
-            if (!done.exists() || !voice.exists() || !band.exists()) {
-                val packed = File(directory, "download")
-                try {
-                    download(packed, checkCancelled, onDownload)
-                    unpack(packed, listOf(voice, band))
-                    done.createNewFile()
-                } finally {
-                    packed.delete()
-                }
-            }
+        fun load(files: List<File>): SpleeterModel {
             fun load(file: File) = Interpreter(file, Interpreter.Options().apply { setNumThreads(THREADS) })
-            val first = load(voice)
+            val first = load(files[0])
             return try {
-                SpleeterModel(first, load(band))
+                SpleeterModel(first, load(files[1]))
             } catch (e: Throwable) {
                 first.close()
                 throw e
-            }
-        }
-
-        private fun download(into: File, checkCancelled: () -> Unit, onProgress: (Float) -> Unit) {
-            val connection = URL(URL_).openConnection() as HttpURLConnection
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 30_000
-            try {
-                if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
-                val digest = MessageDigest.getInstance("SHA-256")
-                connection.inputStream.use { input ->
-                    into.outputStream().use { output ->
-                        val buffer = ByteArray(1 shl 16)
-                        var total = 0L
-                        while (true) {
-                            checkCancelled()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            digest.update(buffer, 0, read)
-                            output.write(buffer, 0, read)
-                            total += read
-                            onProgress(total.toFloat() / SIZE)
-                        }
-                    }
-                }
-                val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (hash != SHA256) throw IOException("The downloaded model is damaged")
-            } finally {
-                connection.disconnect()
-            }
-        }
-
-        /** "SQSTEMS1", a count, each model's length (little-endian), then the models. */
-        private fun unpack(packed: File, into: List<File>) {
-            DataInputStream(packed.inputStream().buffered()).use { input ->
-                val magic = ByteArray(8).also { input.readFully(it) }
-                if (String(magic) != "SQSTEMS1") throw IOException("Unknown model file")
-                if (Integer.reverseBytes(input.readInt()) != into.size) throw IOException("Unknown model file")
-                val sizes = into.map { java.lang.Long.reverseBytes(input.readLong()) }
-                into.zip(sizes).forEach { (file, length) ->
-                    file.outputStream().use { output ->
-                        val buffer = ByteArray(1 shl 16)
-                        var left = length
-                        while (left > 0) {
-                            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-                            if (read < 0) throw IOException("The model ends early")
-                            output.write(buffer, 0, read)
-                            left -= read
-                        }
-                    }
-                }
             }
         }
     }

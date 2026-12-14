@@ -51,6 +51,11 @@ object Karaoke {
 
     fun isOn(song: Song): Boolean = isActive(song.uri.toString())
 
+    /** Another model was chosen: songs go back to the original until asked again. */
+    fun modelChanged() {
+        active.clear()
+    }
+
     fun turnOff(song: Song) {
         active.remove(song.uri.toString())
     }
@@ -63,21 +68,22 @@ object Karaoke {
     }
 
     fun isReady(context: Context, song: Song): Boolean =
-        filesFor(context, song).let { it.music.exists() && it.vocals.exists() }
+        filesFor(context, song, KaraokeModel.chosen(context))
+            .let { it.music.exists() && it.vocals.exists() }
 
     /** Turns karaoke on if this song has already been separated. */
     fun turnOn(context: Context, song: Song): Boolean {
         if (!isReady(context, song)) return false
-        val stems = filesFor(context, song)
+        val stems = filesFor(context, song, KaraokeModel.chosen(context))
         stems.music.setLastModified(System.currentTimeMillis())
         stems.vocals.setLastModified(System.currentTimeMillis())
         active[song.uri.toString()] = stems
         return true
     }
 
-    private fun filesFor(context: Context, song: Song): Stems {
+    private fun filesFor(context: Context, song: Song, model: KaraokeModel): Stems {
         val directory = File(context.filesDir, "karaoke")
-        val name = "${song.id}-${song.dateModified}"
+        val name = "${song.id}-${song.dateModified}${model.suffix}"
         return Stems(File(directory, "$name.music.m4a"), File(directory, "$name.vocals.m4a"))
     }
 
@@ -86,18 +92,19 @@ object Karaoke {
         val app = context.applicationContext
         val current = Job(song)
         job = current
+        val chosen = KaraokeModel.chosen(app)
         Thread({
             val lock = (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Metro:karaoke")
-            lock.acquire(20 * 60 * 1000L)
-            val target = filesFor(app, song)
+            lock.acquire(60 * 60 * 1000L)
+            val target = filesFor(app, song, chosen)
             val music = File(target.music.path + ".part")
             val vocals = File(target.vocals.path + ".part")
             var failure: Throwable? = null
             try {
                 target.music.parentFile?.mkdirs()
                 val checkCancelled = { if (current.cancelled) throw CancellationException() }
-                SpleeterModel.open(app, checkCancelled) {
+                chosen.open(app, checkCancelled) {
                     current.stage = Stage.DOWNLOADING
                     current.progress = it
                 }.use { model ->

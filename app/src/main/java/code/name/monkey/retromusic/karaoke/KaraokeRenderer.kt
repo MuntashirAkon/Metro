@@ -15,7 +15,7 @@ import java.nio.ByteOrder
 /** Decodes a song and writes its music and its singing as two AAC files. */
 class KaraokeRenderer(
     private val context: Context,
-    private val model: SpleeterModel,
+    private val model: Separator,
     private val checkCancelled: () -> Unit,
     private val onProgress: (Float) -> Unit,
 ) {
@@ -81,7 +81,7 @@ class KaraokeRenderer(
                         if (halve) rate /= 2
                         val first = AacWriter(music, rate).also { musicWriter = it }
                         val second = AacWriter(vocals, rate).also { vocalWriter = it }
-                        remover = VocalRemover(model::estimate) { rest, sung, frames ->
+                        remover = VocalRemover(model) { rest, sung, frames ->
                             first.write(rest, frames)
                             second.write(sung, frames)
                         }

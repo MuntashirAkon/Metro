@@ -340,6 +340,9 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+        <!-- Karaoke's larger model runs on the GPU where there is one. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
     </application>
 
     <!--

@@ -582,4 +582,7 @@
     <string name="karaoke_cancelled">تم الإيقاف</string>
     <string name="karaoke_vocals">صوت المغني</string>
     <string name="karaoke_music">صوت الموسيقى</string>
+    <string name="pref_title_karaoke_model">موديل الكاريوكي</string>
+    <string name="pref_karaoke_model_light">خفيف (أسرع)</string>
+    <string name="pref_karaoke_model_quality">جودة عالية (أبطأ ويحتاج موبايل قوي)</string>
 </resources>

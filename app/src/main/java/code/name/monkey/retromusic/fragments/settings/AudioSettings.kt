@@ -14,6 +14,9 @@
  */
 package code.name.monkey.retromusic.fragments.settings
 
+import code.name.monkey.retromusic.helper.MusicPlayerRemote
+import code.name.monkey.retromusic.karaoke.Karaoke
+import code.name.monkey.retromusic.karaoke.KaraokeModel
 import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -40,6 +43,17 @@ class AudioSettings : AbsSettingsFragment() {
             eqPreference?.summary = resources.getString(R.string.no_equalizer)
         } else {
             eqPreference?.isEnabled = true
+        }
+        val karaokeModel: Preference? = findPreference(KaraokeModel.PREFERENCE)
+        setSummary(karaokeModel)
+        karaokeModel?.setOnPreferenceChangeListener { preference, newValue ->
+            setSummary(preference, newValue)
+            val service = MusicPlayerRemote.musicService
+            val wasOn = service != null && Karaoke.isOn(MusicPlayerRemote.currentSong)
+            Karaoke.modelChanged()
+            // Back to the original; posted so the new choice is saved first.
+            if (wasOn) view?.post { service?.reloadCurrentSource() }
+            true
         }
         eqPreference?.setOnPreferenceClickListener {
             NavigationUtil.openEqualizer(requireActivity())
