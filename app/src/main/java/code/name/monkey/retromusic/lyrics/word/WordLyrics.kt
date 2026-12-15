@@ -40,7 +40,9 @@ data class LyricLine(
     val background: LyricLine? = null,
     /** True for the second singer of a duet (drawn on the other side). */
     val isOpposite: Boolean = false,
-    val translation: String? = null
+    val translation: String? = null,
+    /** The line in Latin letters, drawn under it (Apple Music's "Show Pronunciation"). */
+    val pronunciation: String? = null
 )
 
 data class WordLyrics(val lines: List<LyricLine>) {

@@ -150,6 +150,7 @@ class AppleLyricsView @JvmOverloads constructor(
     private val mainPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val backgroundPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val translationPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val pronunciationPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     /** Draws glyphs into their cached masks. */
     private val maskPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     /** Draws the cached masks. Filtering lets a mask move by fractions of a pixel. */
@@ -259,6 +260,8 @@ class AppleLyricsView @JvmOverloads constructor(
         val main: Block,
         val background: Block?,
         val translation: StaticLayout?,
+        /** The line in Latin letters, right under the main text. */
+        val pronunciation: StaticLayout?,
         val rightAligned: Boolean,
         /** The row stays lit until this time. */
         val activeUntilMs: Long
@@ -311,7 +314,8 @@ class AppleLyricsView @JvmOverloads constructor(
         mainPaint.textSize = emSize
         backgroundPaint.textSize = emSize * 0.6f
         translationPaint.textSize = emSize * 0.6f
-        listOf(mainPaint, backgroundPaint, translationPaint).forEach {
+        pronunciationPaint.textSize = emSize * 0.6f
+        listOf(mainPaint, backgroundPaint, translationPaint, pronunciationPaint).forEach {
             it.typeface = typeface
             // Letters are measured and drawn one by one: a ligature such as "fi" would give the
             // first letter the width of both and throw the second onto the next letter
@@ -328,6 +332,9 @@ class AppleLyricsView @JvmOverloads constructor(
             }
             val translation = line.translation?.let {
                 layoutText(it, translationPaint, textWidth, alignment)
+            }
+            val pronunciation = line.pronunciation?.let {
+                layoutText(it, pronunciationPaint, textWidth, alignment)
             }
             val paragraphRtl = main.layout.lineCount > 0 &&
                     main.layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
@@ -347,7 +354,7 @@ class AppleLyricsView @JvmOverloads constructor(
             }
             // Whatever the rules above say, a line never goes out while it is still being sung
             Row(
-                line, main, background, translation, paragraphRtl != line.isOpposite,
+                line, main, background, translation, pronunciation, paragraphRtl != line.isOpposite,
                 max(activeUntil, end)
             )
         }
@@ -684,6 +691,7 @@ class AppleLyricsView @JvmOverloads constructor(
             tops[i] = y
             movingTops[i] = moving
             y += row.main.layout.height
+            row.pronunciation?.let { y += it.height + gap * 0.25f }
             row.background?.let {
                 val space = (it.layout.height + emSize * BG_GAP_EM) * row.activation
                 y += space
@@ -967,6 +975,18 @@ class AppleLyricsView @JvmOverloads constructor(
 
         drawBlock(canvas, row.main, row.activation, time, 1f, row.dim)
         var y = row.main.layout.height.toFloat()
+
+        row.pronunciation?.let {
+            canvas.save()
+            canvas.translate(0f, y + gap * 0.25f)
+            pronunciationPaint.textSize = emSize * 0.6f
+            pronunciationPaint.shader = null
+            // As bright as the line above it: lit with the line, dim with it
+            pronunciationPaint.color = withAlpha(row.dim + (1f - row.dim) * row.activation)
+            it.draw(canvas)
+            canvas.restore()
+            y += it.height + gap * 0.25f
+        }
 
         val background = row.background
         if (background != null) {
