@@ -8,13 +8,19 @@ import android.net.Uri
 import android.util.Log
 import java.io.IOException
 import java.nio.ByteOrder
-import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.TimeUnit
 
 /**
  * Separates the song while it plays, like Square does: a thread decodes ahead
  * and runs the (light) model, a few seconds in front of what is heard. Nothing
  * is kept on disk. [model] is closed with the source.
+ *
+ * While both levels are at full ([Karaoke.lowered] is false) nothing is
+ * separated: the song is only decoded, which costs almost nothing. Lowering a
+ * level starts the model from where the song is, the original playing until
+ * the first separated sound is ready.
  */
 class LiveSource(
     context: Context,
@@ -32,16 +38,28 @@ class LiveSource(
     override val rate: Int
     override val durationMs: Int
 
-    private val queue = ArrayBlockingQueue<Chunk>(3)
+    private val queue = LinkedBlockingQueue<Chunk>()
+    private val queued = AtomicInteger()
     @Volatile private var gen = 0
     @Volatile private var released = false
     @Volatile private var endedGen = -1
     @Volatile private var pendingSeek = -1L
+    /** Frames of the song the player has taken, counted from its start. */
+    @Volatile private var playedFrames = 0L
     private val worker: Thread
 
     // Consumer side (the player's thread).
     private var current: Chunk? = null
     private var offset = 0
+
+    // Worker side.
+    private var myGen = 0
+    private var separating = false
+    private var remover: VocalRemover? = null
+    /** The original is played for this many more frames, until the model has caught up. */
+    private var bypassLeft = 0L
+    private var bypassed = 0L
+    private var sepPos = 0L
 
     init {
         extractor.setDataSource(context, uri, null)
@@ -67,10 +85,14 @@ class LiveSource(
 
     override fun read(music: ShortArray, voice: ShortArray, frames: Int): Int {
         var chunk = current
+        if (chunk != null && chunk.gen != gen) {
+            current = null
+            chunk = null
+        }
         if (chunk == null || offset >= chunk.music.size) {
             current = null
-            var next: Chunk? = queue.poll(20, TimeUnit.MILLISECONDS)
-            while (next != null && next.gen != gen) next = queue.poll()
+            var next = take(20)
+            while (next != null && next.gen != gen) next = take(0)
             if (next == null) {
                 return if (endedGen == gen && queue.isEmpty()) -1 else 0
             }
@@ -78,18 +100,30 @@ class LiveSource(
             offset = 0
             chunk = next
         }
-        val take = minOf(frames * 2, chunk.music.size - offset)
-        System.arraycopy(chunk.music, offset, music, 0, take)
-        System.arraycopy(chunk.voice, offset, voice, 0, take)
-        offset += take
-        return take / 2
+        val count = minOf(frames * 2, chunk.music.size - offset)
+        System.arraycopy(chunk.music, offset, music, 0, count)
+        System.arraycopy(chunk.voice, offset, voice, 0, count)
+        offset += count
+        playedFrames += count / 2
+        return count / 2
+    }
+
+    private fun take(waitMs: Long): Chunk? {
+        val chunk = (if (waitMs > 0) queue.poll(waitMs, TimeUnit.MILLISECONDS) else queue.poll()) ?: return null
+        queued.addAndGet(-chunk.music.size / 2)
+        return chunk
+    }
+
+    private fun drain() {
+        while (take(0) != null) Unit
     }
 
     override fun seek(us: Long) {
         gen++
         current = null
         offset = 0
-        queue.clear()
+        playedFrames = us * rate / 1_000_000
+        drain()
         pendingSeek = us
     }
 
@@ -103,39 +137,74 @@ class LiveSource(
     }
 
     private fun newRemover(g: Int) = VocalRemover(model) { rest, sung, frames ->
-        put(Chunk(g, toShorts(rest, frames), toShorts(sung, frames)))
+        // What the original already covered is not played twice.
+        val covered = (bypassed - sepPos).coerceIn(0, frames.toLong()).toInt()
+        sepPos += frames
+        if (covered < frames) {
+            bypassLeft = 0
+            put(Chunk(g, toShorts(rest, covered, frames), toShorts(sung, covered, frames)))
+        }
     }
 
-    private fun toShorts(from: FloatArray, frames: Int) =
-        ShortArray(frames * 2) { (from[it] * 32768f).toInt().coerceIn(-32768, 32767).toShort() }
+    private fun toShorts(from: FloatArray, start: Int, end: Int) =
+        ShortArray((end - start) * 2) { (from[start * 2 + it] * 32768f).toInt().coerceIn(-32768, 32767).toShort() }
 
-    /** Waits for room, unless the chunk is already out of date. */
+    /** Waits for room (about 7 s ahead), unless the chunk is already out of date. */
     private fun put(chunk: Chunk) {
-        while (!released && chunk.gen == gen && pendingSeek < 0) {
-            if (queue.offer(chunk, 50, TimeUnit.MILLISECONDS)) return
+        // A level lowered while this waits: the model is wanted now, not after the wait.
+        while (!released && chunk.gen == gen && pendingSeek < 0 && !(Karaoke.lowered() && !separating)) {
+            if (queued.get() < rate * 7) {
+                queue.add(chunk)
+                queued.addAndGet(chunk.music.size / 2)
+                return
+            }
+            Thread.sleep(20)
         }
     }
 
     private fun work() {
         try {
             val info = MediaCodec.BufferInfo()
-            var remover = newRemover(gen)
             var output = codec.outputFormat
             var carry = FloatArray(0)
             var skipUs = 0L
             var inputDone = false
             var finished = false
+            var fullSince = 0L
+
+            fun reposition(us: Long, warm: Boolean) {
+                extractor.seekTo(maxOf(0, us - 100_000), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                codec.flush()
+                inputDone = false
+                finished = false
+                skipUs = us
+                carry = FloatArray(0)
+                myGen = gen
+                bypassed = 0
+                sepPos = 0
+                bypassLeft = if (separating && warm) rate * 4L else 0L
+                remover = if (separating) newRemover(myGen) else null
+            }
+
+            separating = Karaoke.lowered()
+            remover = if (separating) newRemover(myGen) else null
+
             while (!released) {
                 val request = pendingSeek
                 if (request >= 0) {
                     pendingSeek = -1
-                    extractor.seekTo(maxOf(0, request - 100_000), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                    codec.flush()
-                    inputDone = false
-                    finished = false
-                    skipUs = request
-                    carry = FloatArray(0)
-                    remover = newRemover(gen)
+                    reposition(request, false)
+                    continue
+                }
+                // Separating costs a lot, so it only runs while a level is lowered.
+                val now = System.currentTimeMillis()
+                if (Karaoke.lowered()) fullSince = 0 else if (fullSince == 0L) fullSince = now
+                val want = if (Karaoke.lowered()) true else if (now - fullSince > 1_500) false else separating
+                if (want != separating) {
+                    separating = want
+                    gen++
+                    drain()
+                    reposition(playedFrames * 1_000_000 / rate, true)
                     continue
                 }
                 if (finished) {
@@ -177,14 +246,23 @@ class LiveSource(
                         stereo = FloatArray(pairs * 2) { (all[it / 2 * 4 + it % 2] + all[it / 2 * 4 + 2 + it % 2]) / 2 }
                         carry = all.copyOfRange(pairs * 4, all.size)
                     }
-                    if (stereo.isNotEmpty()) remover.push(stereo, stereo.size / 2)
+                    val frames = stereo.size / 2
+                    if (frames > 0) {
+                        val live = remover
+                        val original = if (live == null) frames else minOf(bypassLeft, frames.toLong()).toInt()
+                        if (original > 0) {
+                            put(Chunk(myGen, toShorts(stereo, 0, original), ShortArray(original * 2)))
+                            bypassLeft -= original
+                            bypassed += original
+                        }
+                        live?.push(stereo, frames)
+                    }
                 }
                 codec.releaseOutputBuffer(index, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
-                    val g = gen
-                    if (pendingSeek < 0) {
-                        remover.finish()
-                        if (g == gen && pendingSeek < 0) endedGen = g
+                    if (pendingSeek < 0 && myGen == gen) {
+                        remover?.finish()
+                        if (myGen == gen && pendingSeek < 0) endedGen = myGen
                     }
                     finished = true
                 }

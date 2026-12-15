@@ -290,17 +290,17 @@
         app:layout_constraintEnd_toEndOf="parent">
 
         <code.name.monkey.retromusic.karaoke.KaraokeLevelView
-            android:id="@+id/karaokeVocals"
-            android:layout_width="42dp"
-            android:layout_height="150dp"
-            android:contentDescription="@string/karaoke_vocals" />
-
-        <code.name.monkey.retromusic.karaoke.KaraokeLevelView
             android:id="@+id/karaokeMusic"
             android:layout_width="42dp"
             android:layout_height="150dp"
-            android:layout_marginStart="8dp"
             android:contentDescription="@string/karaoke_music" />
+
+        <code.name.monkey.retromusic.karaoke.KaraokeLevelView
+            android:id="@+id/karaokeVocals"
+            android:layout_width="42dp"
+            android:layout_height="150dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/karaoke_vocals" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

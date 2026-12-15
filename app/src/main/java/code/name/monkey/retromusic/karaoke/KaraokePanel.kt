@@ -55,8 +55,14 @@ class KaraokePanel(
         }
         vocals.setIcon(R.drawable.ic_mic)
         music.setIcon(R.drawable.ic_audiotrack)
-        vocals.onChanged = { Karaoke.vocalLevel = it }
-        music.onChanged = { Karaoke.musicLevel = it }
+        vocals.onChanged = {
+            Karaoke.vocalLevel = it
+            update()
+        }
+        music.onChanged = {
+            Karaoke.musicLevel = it
+            update()
+        }
         val hold: (Boolean) -> Unit = { touching ->
             button.removeCallbacks(collapse)
             if (!touching) button.postDelayed(collapse, IDLE_MS)
@@ -159,8 +165,8 @@ class KaraokePanel(
             stopPulse()
             icon.visibility = View.VISIBLE
             percent.visibility = View.GONE
-            // Faded until this song has its two parts.
-            button.alpha = if (Karaoke.isReady(context, song)) 1f else 0.5f
+            // Lit while a level is lowered; dark otherwise (and nothing is separated).
+            button.alpha = if (Karaoke.isOn(song) && Karaoke.lowered()) 1f else 0.4f
         }
         // Polled: the work may be started or finished elsewhere.
         if (panelVisible) button.postDelayed(tick, if (job != null) 250 else 1000)

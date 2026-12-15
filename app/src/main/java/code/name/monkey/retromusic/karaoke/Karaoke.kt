@@ -41,6 +41,9 @@ object Karaoke {
 
     const val LIVE = "karaoke_live"
 
+    /** Whether a level is below full: only then is anything actually separated. */
+    fun lowered(): Boolean = musicLevel < 0.99f || vocalLevel < 0.99f
+
     fun liveEnabled(context: Context): Boolean =
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getBoolean(LIVE, false)
 
