@@ -41,6 +41,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import code.name.monkey.retromusic.EXTRA_ALBUM_ID
 import code.name.monkey.retromusic.R
+import code.name.monkey.retromusic.util.EdgePageColor
 import code.name.monkey.retromusic.util.PageTone
 import code.name.monkey.retromusic.util.ensureSharedPageGround
 import code.name.monkey.retromusic.adapter.album.HorizontalAlbumAdapter
@@ -955,10 +956,9 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
             } else if (artistPlayer == null) {
                 startArtistVideo(videoUrl, null)
             }
-        } else {
-            // No video: the page still takes Apple's colour of the photograph, when it has one
-            art.background?.let { applyAppleColor(it) }
         }
+        // No video: the page keeps the colour taken from the photo itself (extractColorsAndApplyGradient);
+        // Apple's colour is only used for the video
     }
 
     /** The page takes the colour of the video's first picture instead of the photo's. */
@@ -1149,15 +1149,10 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
 
     private fun extractColorsAndApplyGradient(key: String, bitmap: Bitmap) {
         lifecycleScope.launch(Dispatchers.Default) {
-            // Apple's colour already went through PageTone.keepWhiteText (applyAppleColor); the
-            // one taken from the photo goes through it too
-            val dominantColor = appleVideoColor ?: PageTone.keepWhiteText(
-                ArtistPaletteEngine.findDominantColorAtSubtitleRegion(
-                    bitmap = bitmap,
-                    startRatio = 0.68f,
-                    endRatio = 0.78f
-                )
-            )
+            // Apple's colour (video only) already went through PageTone.keepWhiteText (applyAppleColor).
+            // The one taken from the photo is found the way the album page does it (edges of the
+            // picture) and goes through PageTone too
+            val dominantColor = appleVideoColor ?: PageTone.keepWhiteText(EdgePageColor.extract(bitmap))
 
             val gradientStops = ArtistPaletteEngine.buildSeamlessGradient(
                 blendColor = dominantColor,
