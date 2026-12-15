@@ -22,6 +22,7 @@ import code.name.monkey.retromusic.db.*
 import code.name.monkey.retromusic.fragments.search.Filter
 import code.name.monkey.retromusic.model.*
 import code.name.monkey.retromusic.model.smartplaylist.NotPlayedPlaylist
+import code.name.monkey.retromusic.animatedcover.AnimatedCoverResolver
 import code.name.monkey.retromusic.network.LastFmBiographyFetcher
 import code.name.monkey.retromusic.util.PreferenceUtil
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -154,8 +155,10 @@ class RealRepository(
     override suspend fun multiArtistByName(name: String): Artist =
         artistRepository.multiArtistByName(name)
 
+    // Apple Music's biography first (same source as the artist pictures), Last.fm when it has none
     override suspend fun artistBiography(artistName: String): String? =
-        LastFmBiographyFetcher.fetchBiography(context, artistName)
+        AnimatedCoverResolver.get(context).resolveArtistBio(artistName)?.takeIf { it.isNotBlank() }
+            ?: LastFmBiographyFetcher.fetchBiography(context, artistName)
 
     // The home sections and their detail screens used to disappear when the old stores were empty:
     // "recent" only looks inside the "last added" period setting, and "top" uses the old play-count

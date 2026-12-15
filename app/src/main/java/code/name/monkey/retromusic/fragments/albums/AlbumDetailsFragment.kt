@@ -1693,7 +1693,12 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
                 .flatMap { name -> listOf(name) + ArtistTagUtil.splitArtistNames(name).take(1) }
                 .filter { it.isNotBlank() }
                 .distinct()
-            detailsViewModel.loadAbout(requireContext(), candidates, album.title.orEmpty())
+            detailsViewModel.loadAbout(
+                requireContext(),
+                candidates,
+                album.title.orEmpty(),
+                album.songs.firstOrNull()?.title
+            )
         }
 
         // ألبومات الفنان بتتحمل فورًا من غير تأجيل (ونسجّل الـ observer مرة واحدة بس)

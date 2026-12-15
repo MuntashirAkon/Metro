@@ -16,6 +16,7 @@ package code.name.monkey.retromusic.fragments.albums
 
 import android.content.Context
 import androidx.lifecycle.*
+import code.name.monkey.retromusic.animatedcover.AnimatedCoverResolver
 import code.name.monkey.retromusic.interfaces.IMusicServiceEventListener
 import code.name.monkey.retromusic.model.Album
 import code.name.monkey.retromusic.model.Artist
@@ -141,13 +142,32 @@ class AlbumDetailsViewModel(
     fun getAlbum(): LiveData<Album> = albumDetails
     fun getAbout(): LiveData<String?> = about
 
-    /** بيجيب نبذة الألبوم من Last.fm مرة واحدة (بنفس فكرة biography في ArtistDetailsViewModel). */
-    fun loadAbout(context: Context, artistCandidates: List<String>, albumTitle: String) {
+    /**
+     * بيجيب نبذة الألبوم مرة واحدة (بنفس فكرة biography في ArtistDetailsViewModel): من Apple Music
+     * الأول (نفس مصدر فيديو الألبوم)، ولو مفيش نبذة هناك بنجرب Last.fm.
+     */
+    fun loadAbout(
+        context: Context,
+        artistCandidates: List<String>,
+        albumTitle: String,
+        firstSongTitle: String? = null
+    ) {
         if (aboutRequested) return
         aboutRequested = true
         val appContext = context.applicationContext
         viewModelScope.launch(IO) {
-            val text = LastFmBiographyFetcher.fetchAlbumAbout(appContext, artistCandidates, albumTitle)
+            var text: String? = null
+            val song = firstSongTitle?.trim().orEmpty()
+            if (song.isNotEmpty()) {
+                val apple = AnimatedCoverResolver.get(appContext)
+                for (artist in artistCandidates) {
+                    text = apple.resolveAlbumAbout(song, artist, albumTitle)
+                    if (!text.isNullOrBlank()) break
+                }
+            }
+            if (text.isNullOrBlank()) {
+                text = LastFmBiographyFetcher.fetchAlbumAbout(appContext, artistCandidates, albumTitle)
+            }
             if (text.isNullOrBlank()) {
                 // فشل أو مفيش نبذة - نسمح بمحاولة تانية في التحميل الجاي.
                 aboutRequested = false

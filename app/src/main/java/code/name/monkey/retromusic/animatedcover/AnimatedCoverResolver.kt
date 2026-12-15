@@ -13,6 +13,7 @@ package code.name.monkey.retromusic.animatedcover
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import androidx.core.text.HtmlCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -225,6 +226,220 @@ class AnimatedCoverResolver private constructor(context: Context) {
 
     private fun writeArtistCache(key: String, url: String?) {
         prefs.edit().putString("a_$key", "${System.currentTimeMillis()}\t${url.orEmpty()}").apply()
+    }
+
+    // ---------------------------------------------------------------- album notes and artist bios
+
+    private sealed class TextLookup {
+        class Found(val text: String) : TextLookup()
+        object Missing : TextLookup()
+        object Failed : TextLookup()
+    }
+
+    private class TextHit(val text: String?)
+
+    private class IdLookup(val id: String?, val failed: Boolean)
+
+    /**
+     * Apple Music's editorial note for the album (the "About" text), found with the same album
+     * matching and the same token as the motion cover. Null when Apple has no note for it or the
+     * lookup failed. Found / not found are cached on disk; failures are not.
+     */
+    suspend fun resolveAlbumAbout(songTitle: String, artist: String, album: String): String? =
+        withContext(Dispatchers.IO) {
+            val t = songTitle.trim()
+            val a = artist.trim()
+            val alb = album.trim()
+            if (t.isEmpty() || a.isEmpty() || alb.isEmpty() || isUnknown(a) || isUnknown(alb)) {
+                return@withContext null
+            }
+            if (t.length > MAX_FIELD || a.length > MAX_FIELD || alb.length > MAX_FIELD) return@withContext null
+
+            val key = textCacheKey("n", a, alb)
+            readTextCache(key)?.let { return@withContext it.text }
+            try {
+                val country = storefront()
+                val ids = findCollections(t, a, alb, country) ?: return@withContext null
+                if (ids.isEmpty()) {
+                    writeTextCache(key, null)
+                    return@withContext null
+                }
+                val token = devToken(country) ?: return@withContext null
+                var failed = false
+                for (id in ids) {
+                    when (val r = fetchCatalogText("v1/catalog/$country/albums/$id", null, token)) {
+                        is TextLookup.Found -> {
+                            writeTextCache(key, r.text)
+                            return@withContext r.text
+                        }
+                        TextLookup.Failed -> failed = true
+                        TextLookup.Missing -> Unit
+                    }
+                }
+                if (!failed) writeTextCache(key, null)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "album about failed: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+
+    /**
+     * Apple Music's biography of [artist]. Only an artist with exactly this name counts. Null when
+     * Apple has no biography or the lookup failed. Found / not found are cached; failures are not.
+     */
+    suspend fun resolveArtistBio(artist: String): String? =
+        withContext(Dispatchers.IO) {
+            val name = artist.trim()
+            if (name.isEmpty() || isUnknown(name) || name.length > MAX_FIELD) return@withContext null
+
+            val key = textCacheKey("b", name, "")
+            readTextCache(key)?.let { return@withContext it.text }
+            try {
+                val country = storefront()
+                val token = devToken(country) ?: return@withContext null
+                val found = searchArtistId(name, token, country)
+                val id = found.id
+                if (id == null) {
+                    if (!found.failed) writeTextCache(key, null)
+                    return@withContext null
+                }
+                when (val r = fetchCatalogText("v1/catalog/$country/artists/$id", "artistBio", token)) {
+                    is TextLookup.Found -> {
+                        writeTextCache(key, r.text)
+                        r.text
+                    }
+                    TextLookup.Missing -> {
+                        writeTextCache(key, null)
+                        null
+                    }
+                    TextLookup.Failed -> null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "artist bio failed: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+
+    private suspend fun searchArtistId(name: String, token: String, country: String): IdLookup {
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("amp-api.music.apple.com")
+            .addPathSegments("v1/catalog/$country/search")
+            .addQueryParameter("term", name)
+            .addQueryParameter("types", "artists")
+            .addQueryParameter("limit", "5")
+            .addQueryParameter("platform", "web")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .header("Origin", "https://music.apple.com")
+            .header("Accept", "application/json")
+            .header("User-Agent", UA)
+            .build()
+        return try {
+            client.newCall(request).await().use<Response, IdLookup> { r ->
+                if (r.code == 401) {
+                    prefs.edit().remove(KEY_TOKEN).remove(KEY_TOKEN_EXP).apply()
+                    return@use IdLookup(null, true)
+                }
+                if (!r.isSuccessful) return@use IdLookup(null, true)
+                val body = r.body?.readTextLimited(MAX_JSON) ?: return@use IdLookup(null, true)
+                val data = JSONObject(body).optJSONObject("results")?.optJSONObject("artists")
+                    ?.optJSONArray("data") ?: return@use IdLookup(null, false)
+                val wanted = setOf(normalize(name), artistKey(name))
+                for (i in 0 until data.length()) {
+                    val item = data.optJSONObject(i) ?: continue
+                    val attrs = item.optJSONObject("attributes") ?: continue
+                    if (normalize(attrs.optString("name")) !in wanted) continue
+                    val id = item.optString("id")
+                    if (id.isNotBlank() && id.all { it.isDigit() }) return@use IdLookup(id, false)
+                }
+                IdLookup(null, false)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            IdLookup(null, true)
+        }
+    }
+
+    /** One catalog resource (an album or an artist) and its note / biography text, cleaned. */
+    private suspend fun fetchCatalogText(path: String, extend: String?, token: String): TextLookup {
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("amp-api.music.apple.com")
+            .addPathSegments(path)
+            .apply { if (extend != null) addQueryParameter("extend", extend) }
+            .addQueryParameter("platform", "web")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .header("Origin", "https://music.apple.com")
+            .header("Accept", "application/json")
+            .header("User-Agent", UA)
+            .build()
+        return try {
+            client.newCall(request).await().use<Response, TextLookup> { r ->
+                if (r.code == 401) {
+                    prefs.edit().remove(KEY_TOKEN).remove(KEY_TOKEN_EXP).apply()
+                    return@use TextLookup.Failed
+                }
+                // 400 / 404: Apple does not know this resource or option, so there is no text
+                if (r.code == 400 || r.code == 404) return@use TextLookup.Missing
+                if (!r.isSuccessful) return@use TextLookup.Failed
+                val body = r.body?.readTextLimited(MAX_JSON) ?: return@use TextLookup.Failed
+                val attrs = JSONObject(body).optJSONArray("data")?.optJSONObject(0)
+                    ?.optJSONObject("attributes") ?: return@use TextLookup.Missing
+                val notes = attrs.optJSONObject("editorialNotes")
+                val raw = attrs.optString("artistBio").ifBlank {
+                    notes?.optString("standard").orEmpty().ifBlank { notes?.optString("short").orEmpty() }
+                }
+                val text = cleanNotes(raw)
+                if (text.isEmpty()) TextLookup.Missing else TextLookup.Found(text)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TextLookup.Failed
+        }
+    }
+
+    /** Apple's notes come with <b>, <i>, <br> and entities: plain text with paragraph breaks. */
+    private fun cleanNotes(raw: String): String =
+        HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+            .replace(' ', ' ')
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
+
+    private fun textCacheKey(kind: String, name: String, album: String): String {
+        val raw = "$kind|${normalize(name)}|${normalize(album)}|$TEXT_CACHE_VERSION"
+        return MessageDigest.getInstance("SHA-1").digest(raw.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readTextCache(key: String): TextHit? {
+        val value = prefs.getString("t_$key", null) ?: return null
+        val sep = value.indexOf('\t')
+        if (sep < 0) return null
+        val age = System.currentTimeMillis() - (value.substring(0, sep).toLongOrNull() ?: return null)
+        val text = value.substring(sep + 1)
+        return if (text.isEmpty()) {
+            if (age > MISSING_TTL_MS) null else TextHit(null)
+        } else {
+            if (age > FOUND_TTL_MS) null else TextHit(text)
+        }
+    }
+
+    private fun writeTextCache(key: String, text: String?) {
+        val value = "${System.currentTimeMillis()}\t${text.orEmpty().replace('\t', ' ')}"
+        prefs.edit().putString("t_$key", value).apply()
     }
 
     // ---------------------------------------------------------------- matching
@@ -510,7 +725,7 @@ class AnimatedCoverResolver private constructor(context: Context) {
         val live = ArrayList<Pair<String, Long>>()
         val edit = prefs.edit()
         for ((k, v) in prefs.all) {
-            if (!k.startsWith("c_") && !k.startsWith("a_")) continue
+            if (!k.startsWith("c_") && !k.startsWith("a_") && !k.startsWith("t_")) continue
             val ts = (v as? String)?.substringBefore('\t')?.toLongOrNull()
             if (ts == null || now - ts > FOUND_TTL_MS) edit.remove(k) else live.add(k to ts)
         }
@@ -528,6 +743,7 @@ class AnimatedCoverResolver private constructor(context: Context) {
         private const val KEY_TOKEN_EXP = "token_exp"
         private const val CACHE_VERSION = "m1"
         private const val ARTIST_CACHE_VERSION = "a1"
+        private const val TEXT_CACHE_VERSION = "t1"
         private const val ARTIST_IMAGE_SIZE = "1000"
         private const val UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
         private const val MAX_FIELD = 4096
