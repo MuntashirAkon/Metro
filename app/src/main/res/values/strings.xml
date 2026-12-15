@@ -589,4 +589,19 @@
         <item>light</item>
         <item>quality</item>
     </string-array>
+    <string name="pref_title_karaoke_sync">Karaoke lyrics timing (ms)</string>
+    <string name="pref_summary_karaoke_sync">Lyrics late: raise it. Lyrics early: lower it. Only for karaoke playback.</string>
+    <string-array name="pref_karaoke_sync_values" translatable="false">
+        <item>-300</item>
+        <item>-200</item>
+        <item>-150</item>
+        <item>-100</item>
+        <item>-50</item>
+        <item>0</item>
+        <item>50</item>
+        <item>100</item>
+        <item>150</item>
+        <item>200</item>
+        <item>300</item>
+    </string-array>
 </resources>

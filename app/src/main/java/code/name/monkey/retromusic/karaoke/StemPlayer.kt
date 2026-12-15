@@ -138,6 +138,12 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
         return true
     }
 
+    /** The user's lyrics timing for karaoke playback, in ms (added to the position). */
+    private fun syncOffset(): Int = runCatching {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext)
+            .getString("karaoke_sync", "0")?.toInt()
+    }.getOrNull() ?: 0
+
     override fun setCrossFadeDuration(duration: Int) = Unit
 
     override fun setPlaybackSpeedPitch(speed: Float, pitch: Float) {
@@ -185,7 +191,8 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             if (pending >= 0) return pending
             val head = runCatching { track?.playbackHeadPosition }.getOrNull() ?: 0
             val position = ((base + (head.toLong() and 0xffffffffL)) * 1000 / rate).toInt()
-            return if (durationMs > 0) position.coerceAtMost(durationMs) else position
+            val shifted = (position + syncOffset()).coerceAtLeast(0)
+            return if (durationMs > 0) shifted.coerceAtMost(durationMs) else shifted
         }
 
         override fun run() {
