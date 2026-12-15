@@ -260,8 +260,8 @@ class AppleLyricsView @JvmOverloads constructor(
         val main: Block,
         val background: Block?,
         val translation: StaticLayout?,
-        /** The line in Latin letters, right under the main text. */
-        val pronunciation: StaticLayout?,
+        /** The line in Latin letters, right under the main text, timed word by word. */
+        val pronunciation: Block?,
         val rightAligned: Boolean,
         /** The row stays lit until this time. */
         val activeUntilMs: Long
@@ -313,8 +313,8 @@ class AppleLyricsView @JvmOverloads constructor(
         emSize = textSizeSp * density
         mainPaint.textSize = emSize
         backgroundPaint.textSize = emSize * 0.6f
-        translationPaint.textSize = emSize * 0.6f
-        pronunciationPaint.textSize = emSize * 0.6f
+        translationPaint.textSize = emSize * SUB_TEXT_EM
+        pronunciationPaint.textSize = emSize * SUB_TEXT_EM
         listOf(mainPaint, backgroundPaint, translationPaint, pronunciationPaint).forEach {
             it.typeface = typeface
             // Letters are measured and drawn one by one: a ligature such as "fi" would give the
@@ -334,7 +334,7 @@ class AppleLyricsView @JvmOverloads constructor(
                 layoutText(it, translationPaint, textWidth, alignment)
             }
             val pronunciation = line.pronunciation?.let {
-                layoutText(it, pronunciationPaint, textWidth, alignment)
+                buildBlock(it, pronunciationPaint, textWidth, alignment, emphasise = false)
             }
             val paragraphRtl = main.layout.lineCount > 0 &&
                     main.layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
@@ -678,7 +678,7 @@ class AppleLyricsView @JvmOverloads constructor(
     }
 
     private fun computeTops() {
-        val gap = emSize * 0.35f
+        val subGap = emSize * SUB_GAP_EM
         var y = 0f
         var moving = 0f
         for (i in rows.indices) {
@@ -691,13 +691,13 @@ class AppleLyricsView @JvmOverloads constructor(
             tops[i] = y
             movingTops[i] = moving
             y += row.main.layout.height
-            row.pronunciation?.let { y += it.height + gap * 0.25f }
+            row.pronunciation?.let { y += it.layout.height + subGap }
             row.background?.let {
                 val space = (it.layout.height + emSize * BG_GAP_EM) * row.activation
                 y += space
                 moving += space
             }
-            row.translation?.let { y += it.height + gap * 0.5f }
+            row.translation?.let { y += it.height + subGap }
             y += emSize * ROW_GAP_EM
         }
     }
@@ -907,9 +907,11 @@ class AppleLyricsView @JvmOverloads constructor(
             val row = rows[i]
             if ((i >= nextTarget - 1 && i <= nextTarget + 2) || row.activation > 0f) {
                 budget = warmMasks(row.main, budget)
+                row.pronunciation?.let { budget = warmMasks(it, budget) }
                 row.background?.let { budget = warmMasks(it, budget) }
             } else {
                 if (row.main.hasMasks) releaseMasks(row.main)
+                row.pronunciation?.let { if (it.hasMasks) releaseMasks(it) }
                 row.background?.let { if (it.hasMasks) releaseMasks(it) }
             }
         }
@@ -964,7 +966,7 @@ class AppleLyricsView @JvmOverloads constructor(
     }
 
     private fun drawRow(canvas: Canvas, row: Row, top: Float, time: Float) {
-        val gap = emSize * 0.35f
+        val subGap = emSize * SUB_GAP_EM
         canvas.save()
         canvas.translate(round(sidePadding), top)
         val layoutWidth = row.main.layout.width.toFloat()
@@ -978,14 +980,11 @@ class AppleLyricsView @JvmOverloads constructor(
 
         row.pronunciation?.let {
             canvas.save()
-            canvas.translate(0f, y + gap * 0.25f)
-            pronunciationPaint.textSize = emSize * 0.6f
-            pronunciationPaint.shader = null
-            // As bright as the line above it: lit with the line, dim with it
-            pronunciationPaint.color = withAlpha(row.dim + (1f - row.dim) * row.activation)
-            it.draw(canvas)
+            canvas.translate(0f, y + subGap)
+            // Wiped word by word with the line above it, like the original text
+            drawBlock(canvas, it, row.activation, time, 1f, row.dim)
             canvas.restore()
-            y += it.height + gap * 0.25f
+            y += it.layout.height + subGap
         }
 
         val background = row.background
@@ -1002,8 +1001,8 @@ class AppleLyricsView @JvmOverloads constructor(
 
         row.translation?.let {
             canvas.save()
-            canvas.translate(0f, y + gap * 0.5f)
-            translationPaint.textSize = emSize * 0.6f
+            canvas.translate(0f, y + subGap)
+            translationPaint.textSize = emSize * SUB_TEXT_EM
             translationPaint.shader = null
             translationPaint.color = withAlpha(row.dim + 0.2f * row.activation)
             it.draw(canvas)
@@ -1464,6 +1463,8 @@ class AppleLyricsView @JvmOverloads constructor(
         const val LINE_HEIGHT_EM = 1.2f
         const val ROW_GAP_EM = 1.17f // gap between two lyric lines, in font sizes
         const val BG_GAP_EM = 0.92f // gap between the main line and its small background line
+        const val SUB_GAP_EM = 0.47f // gap between a line and its translation / pronunciation
+        const val SUB_TEXT_EM = 0.57f // size of the translation / pronunciation, in font sizes
         const val ANCHOR_FRACTION = 0.27f // where the sung line rests: higher number = lower on screen
         const val WIPE_TRAIL_EM = 0.5f
         const val WIPE_LEAD_EM = 0.7f

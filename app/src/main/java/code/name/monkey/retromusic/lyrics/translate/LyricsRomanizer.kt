@@ -71,7 +71,10 @@ object LyricsRomanizer {
         return if (replace) {
             line.copy(text = text, words = words, background = background)
         } else {
-            line.copy(pronunciation = text.takeIf { it.isNotBlank() && it != line.text })
+            val spelling = if (text.isNotBlank() && text != line.text) {
+                LyricLine(line.startMs, line.endMs, text, words)
+            } else null
+            line.copy(pronunciation = spelling)
         }
     }
 
