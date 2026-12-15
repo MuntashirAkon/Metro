@@ -113,35 +113,6 @@ class KaraokeRenderer(
         }
     }
 
-    private fun toStereo(buffer: java.nio.ByteBuffer, format: MediaFormat, channels: Int): FloatArray {
-        val encoding =
-            if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                format.getInteger(MediaFormat.KEY_PCM_ENCODING)
-            } else {
-                AudioFormat.ENCODING_PCM_16BIT
-            }
-        val width = when (encoding) {
-            AudioFormat.ENCODING_PCM_16BIT -> 2
-            AudioFormat.ENCODING_PCM_FLOAT, PCM_32BIT -> 4
-            PCM_24BIT -> 3
-            else -> throw IOException("Unsupported audio format $encoding")
-        }
-        val frames = buffer.remaining() / (width * channels)
-        return FloatArray(frames * 2) { i ->
-            // Mono goes to both sides; of surround, the front pair.
-            val channel = if (channels == 1) 0 else i % 2
-            val at = (i / 2 * channels + channel) * width
-            when (encoding) {
-                AudioFormat.ENCODING_PCM_16BIT -> buffer.getShort(at) / 32768f
-                AudioFormat.ENCODING_PCM_FLOAT -> buffer.getFloat(at)
-                PCM_32BIT -> buffer.getInt(at) / 2147483648f
-                else -> (((buffer.get(at).toInt() and 0xff) shl 8) or
-                    ((buffer.get(at + 1).toInt() and 0xff) shl 16) or
-                    (buffer.get(at + 2).toInt() shl 24)) / 2147483648f
-            }
-        }
-    }
-
     /** Stereo floats into an .m4a. */
     private class AacWriter(target: File, private val rate: Int) {
         private val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
@@ -220,10 +191,39 @@ class KaraokeRenderer(
         }
     }
 
-    private companion object {
-        const val TIMEOUT_US = 10_000L
+    companion object {
+        private const val TIMEOUT_US = 10_000L
         // AudioFormat's constants for these arrived in API 31.
-        const val PCM_24BIT = 21
-        const val PCM_32BIT = 22
+        private const val PCM_24BIT = 21
+        private const val PCM_32BIT = 22
+
+        fun toStereo(buffer: java.nio.ByteBuffer, format: MediaFormat, channels: Int): FloatArray {
+            val encoding =
+                if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                    format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                } else {
+                    AudioFormat.ENCODING_PCM_16BIT
+                }
+            val width = when (encoding) {
+                AudioFormat.ENCODING_PCM_16BIT -> 2
+                AudioFormat.ENCODING_PCM_FLOAT, PCM_32BIT -> 4
+                PCM_24BIT -> 3
+                else -> throw IOException("Unsupported audio format $encoding")
+            }
+            val frames = buffer.remaining() / (width * channels)
+            return FloatArray(frames * 2) { i ->
+                // Mono goes to both sides; of surround, the front pair.
+                val channel = if (channels == 1) 0 else i % 2
+                val at = (i / 2 * channels + channel) * width
+                when (encoding) {
+                    AudioFormat.ENCODING_PCM_16BIT -> buffer.getShort(at) / 32768f
+                    AudioFormat.ENCODING_PCM_FLOAT -> buffer.getFloat(at)
+                    PCM_32BIT -> buffer.getInt(at) / 2147483648f
+                    else -> (((buffer.get(at).toInt() and 0xff) shl 8) or
+                        ((buffer.get(at + 1).toInt() and 0xff) shl 16) or
+                        (buffer.get(at + 2).toInt() shl 24)) / 2147483648f
+                }
+            }
+        }
     }
 }

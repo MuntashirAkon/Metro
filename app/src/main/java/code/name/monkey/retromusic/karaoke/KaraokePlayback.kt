@@ -28,8 +28,7 @@ class KaraokePlayback(context: Context, val engine: Playback) : Playback {
     override val audioSessionId get() = engine.audioSessionId
 
     override fun setDataSource(song: Song, force: Boolean, completion: (success: Boolean) -> Unit) {
-        val files = Karaoke.activeStems(song.uri.toString())
-        if (files != null) {
+        if (Karaoke.isActive(song.uri.toString())) {
             if (current === engine) {
                 // Paused and emptied, so it cannot go on to a next song by itself.
                 if (engine.isPlaying) engine.pause()
@@ -38,7 +37,7 @@ class KaraokePlayback(context: Context, val engine: Playback) : Playback {
                 current = stems
             }
             stems.sessionId = engine.audioSessionId
-            stems.load(files, completion)
+            stems.setDataSource(song, force, completion)
         } else {
             val leaving = current === stems
             if (leaving) {

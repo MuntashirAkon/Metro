@@ -55,6 +55,13 @@ class AudioSettings : AbsSettingsFragment() {
             if (wasOn) view?.post { service?.reloadCurrentSource() }
             true
         }
+        findPreference<Preference>(Karaoke.LIVE)?.setOnPreferenceChangeListener { _, _ ->
+            val service = MusicPlayerRemote.musicService
+            val wasOn = service != null && Karaoke.isOn(MusicPlayerRemote.currentSong)
+            Karaoke.modelChanged()
+            if (wasOn) view?.post { service?.reloadCurrentSource() }
+            true
+        }
         eqPreference?.setOnPreferenceClickListener {
             NavigationUtil.openEqualizer(requireActivity())
             true

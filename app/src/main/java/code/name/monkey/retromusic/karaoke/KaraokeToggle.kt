@@ -29,6 +29,19 @@ object KaraokeToggle {
                 toast(app, app.getString(R.string.karaoke_off))
             }
 
+            Karaoke.liveEnabled(app) -> {
+                if (Karaoke.turnOnLive(app, song)) {
+                    Karaoke.vocalLevel = 0f
+                    reload()
+                    toast(app, app.getString(R.string.karaoke_on))
+                } else if (running == null) {
+                    Karaoke.prepareLive(app, song) { finished -> liveFetched(app, finished, true) }
+                    showProgress(context, Karaoke.job ?: return)
+                } else {
+                    toast(app, app.getString(R.string.karaoke_busy, running.song.title))
+                }
+            }
+
             Karaoke.turnOn(app, song) -> {
                 // No sliders from the menu: it takes the singing out.
                 Karaoke.vocalLevel = 0f
@@ -55,6 +68,19 @@ object KaraokeToggle {
             toast(context, context.getString(R.string.karaoke_failed, error.localizedMessage ?: error.javaClass.simpleName))
         } else {
             toast(context, context.getString(R.string.karaoke_ready, job.song.title))
+        }
+    }
+
+    /** The light model is here: live karaoke starts if that song is still playing. */
+    fun liveFetched(context: Context, job: Karaoke.Job, silenceVoice: Boolean) {
+        if (job.error == null && MusicPlayerRemote.currentSong.id == job.song.id &&
+            Karaoke.turnOnLive(context, job.song)
+        ) {
+            if (silenceVoice) Karaoke.vocalLevel = 0f
+            reload()
+            toast(context, context.getString(R.string.karaoke_on))
+        } else {
+            report(context, job)
         }
     }
 

@@ -94,6 +94,19 @@ class KaraokePanel(
         }
         if (Karaoke.isOn(song)) {
             setExpanded(true)
+        } else if (Karaoke.liveEnabled(context)) {
+            if (Karaoke.turnOnLive(context, song)) {
+                MusicPlayerRemote.musicService?.reloadCurrentSource()
+                setExpanded(true)
+            } else {
+                val other = Karaoke.job
+                if (other != null) {
+                    toast(context.getString(R.string.karaoke_busy, other.song.title))
+                    return
+                }
+                val app = context.applicationContext
+                Karaoke.prepareLive(app, song) { job -> KaraokeToggle.liveFetched(app, job, false) }
+            }
         } else if (Karaoke.turnOn(context, song)) {
             MusicPlayerRemote.musicService?.reloadCurrentSource()
             setExpanded(true)

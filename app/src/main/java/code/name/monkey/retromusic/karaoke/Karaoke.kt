@@ -36,6 +36,50 @@ object Karaoke {
     /** Original uri -> its stems, for the songs karaoke is on for. */
     private val active = ConcurrentHashMap<String, Stems>()
 
+    /** Songs karaoke is on for in the live way: separated as they play, nothing saved. */
+    private val live = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    const val LIVE = "karaoke_live"
+
+    fun liveEnabled(context: Context): Boolean =
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getBoolean(LIVE, false)
+
+    fun isLive(uri: String): Boolean = live.contains(uri)
+
+    private fun lightModelHere(context: Context) =
+        File(context.filesDir, "karaoke-model/ready").exists()
+
+    /** True if live karaoke is on now; false if the light model has to be fetched first. */
+    fun turnOnLive(context: Context, song: Song): Boolean {
+        if (!lightModelHere(context)) return false
+        live.add(song.uri.toString())
+        return true
+    }
+
+    /** Fetches the light model for live karaoke, with progress in [job]. */
+    fun prepareLive(context: Context, song: Song, onDone: (Job) -> Unit) {
+        val app = context.applicationContext
+        val current = Job(song)
+        job = current
+        Thread({
+            var failure: Throwable? = null
+            try {
+                val checkCancelled = { if (current.cancelled) throw CancellationException() }
+                current.stage = Stage.DOWNLOADING
+                KaraokeModel.LIGHT.open(app, checkCancelled) { current.progress = it }.close()
+            } catch (e: Throwable) {
+                Log.w(TAG, "live karaoke failed", e)
+                failure = e
+            }
+            main.post {
+                current.error = failure
+                current.finished = true
+                if (job === current) job = null
+                onDone(current)
+            }
+        }, "karaoke-model").start()
+    }
+
     /** The levels the two parts are mixed at, 0..1. */
     @Volatile var musicLevel = 1f
     @Volatile var vocalLevel = 1f
@@ -44,7 +88,7 @@ object Karaoke {
     var job: Job? = null
         private set
 
-    fun isActive(uri: String): Boolean = activeStems(uri) != null
+    fun isActive(uri: String): Boolean = activeStems(uri) != null || isLive(uri)
 
     fun activeStems(uri: String): Stems? =
         active[uri]?.takeIf { it.music.exists() && it.vocals.exists() }
@@ -54,10 +98,12 @@ object Karaoke {
     /** Another model was chosen: songs go back to the original until asked again. */
     fun modelChanged() {
         active.clear()
+        live.clear()
     }
 
     fun turnOff(song: Song) {
         active.remove(song.uri.toString())
+        live.remove(song.uri.toString())
     }
 
     /** Stems that could not be played. */

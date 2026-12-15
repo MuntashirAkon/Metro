@@ -29,6 +29,8 @@ import java.nio.ByteOrder
  */
 class StemPlayer(context: Context) : LocalPlayback(context) {
 
+    private val appContext = context.applicationContext
+
     private val main = Handler(Looper.getMainLooper())
 
     /** MediaPlayer holds one of these by itself; this player has to ask. */
@@ -55,13 +57,32 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
 
     fun load(stems: Karaoke.Stems, completion: (Boolean) -> Unit) {
         session?.release()
-        session = Session(stems, completion).also { it.start() }
+        session = Session(stems, null, completion).also { it.start() }
+    }
+
+    /** The song is separated as it plays; see [LiveSource]. */
+    fun loadLive(context: Context, song: Song, completion: (Boolean) -> Unit) {
+        session?.release()
+        session = Session(null, { cancelled ->
+            val model = KaraokeModel.LIGHT.open(context, { if (cancelled()) throw java.util.concurrent.CancellationException() }) {}
+            try {
+                LiveSource(context, song.uri, model)
+            } catch (e: Throwable) {
+                runCatching { model.close() }
+                throw e
+            }
+        }, completion).also { it.start() }
     }
 
     /** The other players take songs; this one is normally given stems, see [load]. */
     override fun setDataSource(song: Song, force: Boolean, completion: (success: Boolean) -> Unit) {
-        val stems = Karaoke.activeStems(song.uri.toString())
-        if (stems == null) completion(false) else load(stems, completion)
+        val uri = song.uri.toString()
+        val stems = Karaoke.activeStems(uri)
+        when {
+            stems != null -> load(stems, completion)
+            Karaoke.isLive(uri) -> loadLive(appContext, song, completion)
+            else -> completion(false)
+        }
     }
 
     override fun setNextDataSource(path: String?) = Unit
@@ -131,7 +152,8 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
 
     /** One loaded song, on a thread of its own that owns the decoders and the track. */
     private inner class Session(
-        private val stems: Karaoke.Stems,
+        private val stems: Karaoke.Stems?,
+        private val opener: (((() -> Boolean)) -> StemSource)?,
         private val completion: (Boolean) -> Unit,
     ) : Thread("karaoke-play") {
 
@@ -167,17 +189,16 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
         }
 
         override fun run() {
-            var music: StemDecoder? = null
-            var voice: StemDecoder? = null
+            var source: StemSource? = null
             try {
-                val first = StemDecoder(stems.music).also { music = it }
-                val second = StemDecoder(stems.vocals).also { voice = it }
-                rate = first.rate
-                durationMs = first.durationMs
+                val opened = if (stems != null) FileSource(stems) else opener!!.invoke { released }
+                source = opened
+                rate = opened.rate
+                durationMs = opened.durationMs
                 val output = createTrack().also { track = it }
                 ready = true
                 main.post { if (!released) completion(true) }
-                play(first, second, output)
+                play(opened, output)
             } catch (e: Throwable) {
                 Log.e("Karaoke", "playback failed", e)
                 val wasReady = ready
@@ -186,12 +207,11 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                 main.post {
                     if (released) return@post
                     // Unreadable stems are thrown away, to be made again.
-                    Karaoke.discard(stems)
+                    if (stems != null) Karaoke.discard(stems)
                     if (wasReady) callbacks?.onPlayStateChanged() else completion(false)
                 }
             } finally {
-                music?.release()
-                voice?.release()
+                source?.release()
                 track?.let {
                     track = null
                     runCatching { it.release() }
@@ -222,7 +242,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             )
         }
 
-        private fun play(music: StemDecoder, voice: StemDecoder, output: AudioTrack) {
+        private fun play(source: StemSource, output: AudioTrack) {
             val a = ShortArray(CHUNK * 2)
             val b = ShortArray(CHUNK * 2)
             val mixed = ShortArray(CHUNK * 2)
@@ -230,6 +250,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             var to = 0
             var written = 0L
             var ended = false
+            var stalls = 0
             var musicGain = Karaoke.musicLevel
             var voiceGain = Karaoke.vocalLevel
             var appliedVolume = -1f
@@ -238,8 +259,8 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                 if (target >= 0) {
                     output.pause()
                     output.flush()
-                    music.seek(target * 1000L)
-                    voice.seek(target * 1000L)
+                    source.seek(target * 1000L)
+                    stalls = 0
                     base = target.toLong() * rate / 1000
                     written = 0
                     from = 0
@@ -265,12 +286,16 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                 }
                 if (output.playState != AudioTrack.PLAYSTATE_PLAYING) output.play()
                 if (from == to) {
-                    val frames = music.read(a, CHUNK)
-                    val others = voice.read(b, frames)
+                    val frames = source.read(a, b, CHUNK)
+                    val others = frames
                     if (frames == 0) {
+                        // Live work not caught up yet: silence, not the end.
+                        continue
+                    }
+                    if (frames < 0) {
                         // Everything is written: wait for it to be heard.
                         val head = output.playbackHeadPosition.toLong() and 0xffffffffL
-                        if (head < written - rate / 20 && music.stalls++ < 100) {
+                        if (head < written - rate / 20 && stalls++ < 100) {
                             sleep(20)
                             continue
                         }
@@ -315,8 +340,6 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
         private var offset = 0
         val rate: Int
         val durationMs: Int
-        var stalls = 0
-
         init {
             extractor.setDataSource(file.absolutePath)
             val format = extractor.getTrackFormat(0)
@@ -337,7 +360,6 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             skipToUs = us
             pending = ShortArray(0)
             offset = 0
-            stalls = 0
         }
 
         /** Up to [frames] frames into [into]; fewer than that only at the end. */
@@ -396,6 +418,36 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             runCatching { codec.stop() }
             codec.release()
             extractor.release()
+        }
+    }
+
+    /** The two saved stems. */
+    private class FileSource(stems: Karaoke.Stems) : StemSource {
+        private val music = StemDecoder(stems.music)
+        private val voice = try {
+            StemDecoder(stems.vocals)
+        } catch (e: Throwable) {
+            music.release()
+            throw e
+        }
+        override val rate = music.rate
+        override val durationMs = music.durationMs
+
+        override fun read(music: ShortArray, voice: ShortArray, frames: Int): Int {
+            val got = this.music.read(music, frames)
+            if (got == 0) return -1
+            this.voice.read(voice, got)
+            return got
+        }
+
+        override fun seek(us: Long) {
+            music.seek(us)
+            voice.seek(us)
+        }
+
+        override fun release() {
+            music.release()
+            voice.release()
         }
     }
 
