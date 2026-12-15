@@ -3,6 +3,7 @@ package code.name.monkey.retromusic.karaoke
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -186,11 +187,29 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             runCatching { track?.pause() }
         }
 
+        /**
+         * Frames actually heard: the track's head counts what the mixer has taken,
+         * which runs ahead of the speaker by the output latency (a lot on
+         * Bluetooth). The timestamp says what is playing now; never later than head.
+         */
+        private fun heard(head: Long): Long {
+            val current = track ?: return head
+            val stamp = AudioTimestamp()
+            val ok = runCatching { current.getTimestamp(stamp) }.getOrDefault(false)
+            if (!ok || stamp.framePosition < 0) return head
+            var frames = stamp.framePosition
+            if (playing) {
+                val sinceNs = (System.nanoTime() - stamp.nanoTime).coerceIn(0, 500_000_000L)
+                frames += (sinceNs * rate / 1_000_000_000L * speed).toLong()
+            }
+            return frames.coerceIn(0, head)
+        }
+
         fun positionMs(): Int {
             val pending = seekTo
             if (pending >= 0) return pending
-            val head = runCatching { track?.playbackHeadPosition }.getOrNull() ?: 0
-            val position = ((base + (head.toLong() and 0xffffffffL)) * 1000 / rate).toInt()
+            val head = (runCatching { track?.playbackHeadPosition }.getOrNull() ?: 0).toLong() and 0xffffffffL
+            val position = ((base + heard(head)) * 1000 / rate).toInt()
             val shifted = (position + syncOffset()).coerceAtLeast(0)
             return if (durationMs > 0) shifted.coerceAtMost(durationMs) else shifted
         }
