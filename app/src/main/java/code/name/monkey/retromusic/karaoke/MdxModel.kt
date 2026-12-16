@@ -95,6 +95,9 @@ class MdxModel private constructor(private val engine: Engine, val usesGpu: Bool
 
     companion object {
         private const val TAG = "Karaoke"
+
+        /** Why the GPU was or was not used, for the speed note live karaoke shows. */
+        @Volatile var gpuNote = ""
         private const val BINS = VocalRemover.BINS
         private const val BLOCK = 96
         private const val SIZE = 4 * BINS * BLOCK
@@ -134,10 +137,12 @@ class MdxModel private constructor(private val engine: Engine, val usesGpu: Bool
                     largest = maxOf(largest, abs(expected[i]))
                 }
                 Log.i(TAG, "GPU differs by $worst of $largest")
+                gpuNote = String.format(java.util.Locale.US, "GPU differs by %.1f%%", worst / largest * 100)
                 // Written so that NaN fails too.
                 if (worst <= largest * 0.05f) engine else null.also { engine.close() }
             } catch (e: Throwable) {
                 Log.w(TAG, "no GPU for karaoke", e)
+                gpuNote = "GPU failed: " + (e.message ?: e.javaClass.simpleName).take(120)
                 engine?.close()
                 null
             }

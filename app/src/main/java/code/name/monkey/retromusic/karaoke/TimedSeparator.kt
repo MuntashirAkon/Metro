@@ -31,7 +31,7 @@ class TimedSeparator(
                 val speed = musicMs / perBlockMs
                 val text = String.format(
                     java.util.Locale.US, "%s: %.0f ms per %.0f ms of music (%.1fx real time)%s",
-                    where, perBlockMs, musicMs, speed, if (speed < 1.2) " - too slow" else ""
+                    where, perBlockMs, musicMs, speed, (if (speed < 1.2) " - too slow" else "") + (if (inner is MdxModel && !inner.usesGpu) "\n" + MdxModel.gpuNote else "")
                 )
                 Handler(Looper.getMainLooper()).post { report(text) }
             }
