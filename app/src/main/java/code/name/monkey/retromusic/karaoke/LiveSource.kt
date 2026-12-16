@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 class LiveSource(
     context: Context,
     uri: Uri,
-    private val model: Separator,
+    private val engine: Separator,
 ) : StemSource {
 
     /** Interleaved stereo, one entry per part, from the seek numbered [gen]. */
@@ -37,6 +37,9 @@ class LiveSource(
     private val halve: Boolean
     override val rate: Int
     override val durationMs: Int
+
+    /** [engine], timed for a moment so the phone can be told whether it keeps up. */
+    private val model: Separator
 
     private val queue = LinkedBlockingQueue<Chunk>()
     private val queued = AtomicInteger()
@@ -77,6 +80,10 @@ class LiveSource(
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
         codec.start()
+        val app = context.applicationContext
+        model = TimedSeparator(engine, rate) {
+            android.widget.Toast.makeText(app, it, android.widget.Toast.LENGTH_LONG).show()
+        }
         worker = Thread({ work() }, "karaoke-live").apply {
             priority = Thread.NORM_PRIORITY - 1
             start()
@@ -183,7 +190,7 @@ class LiveSource(
                 bypassed = 0
                 sepPos = 0
                 // The big model is slower to catch up, so the original plays longer.
-                bypassLeft = if (separating && warm) rate * (if (model is MdxModel) 8L else 4L) else 0L
+                bypassLeft = if (separating && warm) rate * (if (engine is MdxModel) 8L else 4L) else 0L
                 remover = if (separating) newRemover(myGen) else null
             }
 

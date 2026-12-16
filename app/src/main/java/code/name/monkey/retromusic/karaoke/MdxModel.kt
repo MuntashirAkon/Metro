@@ -14,7 +14,7 @@ import kotlin.math.abs
  * into. Runs on the GPU when it gives the same answer as the processor,
  * otherwise on the processor, which is several times slower.
  */
-class MdxModel private constructor(private val engine: Engine) : Separator {
+class MdxModel private constructor(private val engine: Engine, val usesGpu: Boolean) : Separator {
 
     override val nFft = 6144
     override val core = 88
@@ -114,7 +114,7 @@ class MdxModel private constructor(private val engine: Engine) : Separator {
         /** Must be called on the thread that will run the model (a GPU rule). */
         fun load(files: List<File>): MdxModel {
             val gpu = tryGpu(files)
-            return MdxModel(gpu ?: Engine(files, gpu = false))
+            return MdxModel(gpu ?: Engine(files, gpu = false), gpu != null)
         }
 
         /** The GPU, only if it agrees with the processor on a test block. */
