@@ -142,7 +142,7 @@ class MdxModel private constructor(private val engine: Engine, val usesGpu: Bool
                 if (worst <= largest * 0.05f) engine else null.also { engine.close() }
             } catch (e: Throwable) {
                 Log.w(TAG, "no GPU for karaoke", e)
-                gpuNote = "GPU failed: " + (e.message ?: e.javaClass.simpleName).take(120)
+                gpuNote = "GPU failed: " + (e.message ?: e.javaClass.simpleName).take(70)
                 engine?.close()
                 null
             }

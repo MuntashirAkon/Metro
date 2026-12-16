@@ -29,9 +29,10 @@ class TimedSeparator(
                 val musicMs = core * VocalRemover.HOP * 1000.0 / rate
                 val where = (inner as? MdxModel)?.let { if (it.usesGpu) "GPU" else "CPU" } ?: "CPU"
                 val speed = musicMs / perBlockMs
+                val reason = (inner as? MdxModel)?.takeIf { !it.usesGpu }?.let { " | " + MdxModel.gpuNote } ?: ""
                 val text = String.format(
-                    java.util.Locale.US, "%s: %.0f ms per %.0f ms of music (%.1fx real time)%s",
-                    where, perBlockMs, musicMs, speed, (if (speed < 1.2) " - too slow" else "") + (if (inner is MdxModel && !inner.usesGpu) "\n" + MdxModel.gpuNote else "")
+                    java.util.Locale.US, "%s %.1fx%s%s", where, speed,
+                    if (speed < 1.2) " too slow" else "", reason
                 )
                 Handler(Looper.getMainLooper()).post { report(text) }
             }
