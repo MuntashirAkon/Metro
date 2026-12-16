@@ -49,17 +49,14 @@ object Karaoke {
 
     fun isLive(uri: String): Boolean = live.contains(uri)
 
-    private fun lightModelHere(context: Context) =
-        File(context.filesDir, "karaoke-model/ready").exists()
-
-    /** True if live karaoke is on now; false if the light model has to be fetched first. */
+    /** True if live karaoke is on now; false if the chosen model has to be fetched first. */
     fun turnOnLive(context: Context, song: Song): Boolean {
-        if (!lightModelHere(context)) return false
+        if (!KaraokeModel.chosen(context).isHere(context)) return false
         live.add(song.uri.toString())
         return true
     }
 
-    /** Fetches the light model for live karaoke, with progress in [job]. */
+    /** Fetches the chosen model for live karaoke, with progress in [job]. */
     fun prepareLive(context: Context, song: Song, onDone: (Job) -> Unit) {
         val app = context.applicationContext
         val current = Job(song)
@@ -69,7 +66,7 @@ object Karaoke {
             try {
                 val checkCancelled = { if (current.cancelled) throw CancellationException() }
                 current.stage = Stage.DOWNLOADING
-                KaraokeModel.LIGHT.open(app, checkCancelled) { current.progress = it }.close()
+                KaraokeModel.chosen(app).open(app, checkCancelled) { current.progress = it }.close()
             } catch (e: Throwable) {
                 Log.w(TAG, "live karaoke failed", e)
                 failure = e

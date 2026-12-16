@@ -65,7 +65,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
     fun loadLive(context: Context, song: Song, completion: (Boolean) -> Unit) {
         session?.release()
         session = Session(null, { cancelled ->
-            val model = KaraokeModel.LIGHT.open(context, { if (cancelled()) throw java.util.concurrent.CancellationException() }) {}
+            val model = KaraokeModel.chosen(context).open(context, { if (cancelled()) throw java.util.concurrent.CancellationException() }) {}
             try {
                 LiveSource(context, song.uri, model)
             } catch (e: Throwable) {

@@ -182,7 +182,8 @@ class LiveSource(
                 myGen = gen
                 bypassed = 0
                 sepPos = 0
-                bypassLeft = if (separating && warm) rate * 4L else 0L
+                // The big model is slower to catch up, so the original plays longer.
+                bypassLeft = if (separating && warm) rate * (if (model is MdxModel) 8L else 4L) else 0L
                 remover = if (separating) newRemover(myGen) else null
             }
 

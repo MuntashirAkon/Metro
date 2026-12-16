@@ -578,7 +578,7 @@
     <string name="karaoke_music">Music level</string>
     <string name="pref_title_karaoke_model">Karaoke model</string>
     <string name="pref_title_karaoke_live">Live vocal separation</string>
-    <string name="pref_summary_karaoke_live">Separates while the song plays, with no waiting and nothing saved. Always uses the light model, needs more processing, and starts a few seconds late.</string>
+    <string name="pref_summary_karaoke_live">Separates while the song plays, with no waiting and nothing saved. Uses the model chosen above (the high quality one needs a strong phone), needs more processing, and starts a few seconds late.</string>
     <string name="pref_karaoke_model_light">Light (faster)</string>
     <string name="pref_karaoke_model_quality">High quality (slower, needs a strong phone)</string>
     <string-array name="pref_karaoke_model_titles">

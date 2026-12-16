@@ -584,7 +584,7 @@
     <string name="karaoke_music">صوت الموسيقى</string>
     <string name="pref_title_karaoke_model">موديل الكاريوكي</string>
     <string name="pref_title_karaoke_live">فصل الصوت اللحظي</string>
-    <string name="pref_summary_karaoke_live">بيفصل الصوت أثناء تشغيل الأغنية من غير انتظار ومن غير حفظ ملفات. بيستخدم النموذج الخفيف بس، بيستهلك معالج أكتر، وبيبدأ متأخر كام ثانية.</string>
+    <string name="pref_summary_karaoke_live">بيفصل الصوت أثناء تشغيل الأغنية من غير انتظار ومن غير حفظ ملفات. بيستخدم الموديل اللي اخترته فوق (الجودة العالية محتاجة موبايل قوي)، بيستهلك معالج أكتر، وبيبدأ متأخر كام ثانية.</string>
     <string name="pref_karaoke_model_light">خفيف (أسرع)</string>
     <string name="pref_karaoke_model_quality">جودة عالية (أبطأ ويحتاج موبايل قوي)</string>
     <string name="pref_title_karaoke_sync">توقيت الكلمات في الكاريوكي (ms)</string>

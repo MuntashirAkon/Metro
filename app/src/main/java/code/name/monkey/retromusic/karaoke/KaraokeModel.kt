@@ -32,6 +32,9 @@ enum class KaraokeModel(
         List(6) { "part$it" },
     );
 
+    /** Whether the model is already on the phone (no download needed). */
+    fun isHere(context: Context): Boolean = java.io.File(context.filesDir, "$directory/ready").exists()
+
     /** Downloads the model if it is not here yet, and loads it. */
     fun open(context: Context, checkCancelled: () -> Unit, onDownload: (Float) -> Unit): Separator {
         val files = file.fetch(context, directory, parts, checkCancelled, onDownload)
