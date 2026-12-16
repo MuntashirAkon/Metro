@@ -65,12 +65,22 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
     fun loadLive(context: Context, song: Song, completion: (Boolean) -> Unit) {
         session?.release()
         session = Session(null, { cancelled ->
-            val model = KaraokeModel.chosen(context).open(context, { if (cancelled()) throw java.util.concurrent.CancellationException() }) {}
-            try {
-                LiveSource(context, song.uri, model)
-            } catch (e: Throwable) {
-                runCatching { model.close() }
-                throw e
+            val chosen = KaraokeModel.chosen(context)
+            // Downloaded here; loaded on the thread that will run it.
+            val files = chosen.fetch(context, { if (cancelled()) throw java.util.concurrent.CancellationException() }) {}
+            LiveSource(context, song.uri) {
+                var model = chosen.load(files)
+                if (model is MdxModel && !model.usesGpu) {
+                    // On the processor the big model is far slower than the music: use the light one.
+                    model.close()
+                    main.post {
+                        android.widget.Toast.makeText(
+                            context, "GPU not available for the big model; using the light one", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    model = KaraokeModel.LIGHT.open(context, {}) {}
+                }
+                model
             }
         }, completion).also { it.start() }
     }

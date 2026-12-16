@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit
 class LiveSource(
     context: Context,
     uri: Uri,
-    private val engine: Separator,
+    /** Loads the model; called on the worker thread, which is the one that runs it (a GPU rule). */
+    private val opener: () -> Separator,
 ) : StemSource {
 
     /** Interleaved stereo, one entry per part, from the seek numbered [gen]. */
@@ -38,8 +39,10 @@ class LiveSource(
     override val rate: Int
     override val durationMs: Int
 
-    /** [engine], timed for a moment so the phone can be told whether it keeps up. */
-    private val model: Separator
+    /** The model, timed for a moment so the phone can be told whether it keeps up. */
+    private var model: Separator? = null
+    private var engine: Separator? = null
+    private val app = context.applicationContext
 
     private val queue = LinkedBlockingQueue<Chunk>()
     private val queued = AtomicInteger()
@@ -80,10 +83,6 @@ class LiveSource(
         codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
         codec.start()
-        val app = context.applicationContext
-        model = TimedSeparator(engine, rate) {
-            android.widget.Toast.makeText(app, it, android.widget.Toast.LENGTH_LONG).show()
-        }
         worker = Thread({ work() }, "karaoke-live").apply {
             priority = Thread.NORM_PRIORITY - 1
             start()
@@ -140,10 +139,9 @@ class LiveSource(
         runCatching { codec.stop() }
         codec.release()
         extractor.release()
-        runCatching { model.close() }
     }
 
-    private fun newRemover(g: Int) = VocalRemover(model) { rest, sung, frames ->
+    private fun newRemover(g: Int) = VocalRemover(model!!) { rest, sung, frames ->
         // What the original already covered is not played twice.
         val covered = (bypassed - sepPos).coerceIn(0, frames.toLong()).toInt()
         sepPos += frames
@@ -171,6 +169,11 @@ class LiveSource(
 
     private fun work() {
         try {
+            val loaded = opener()
+            engine = loaded
+            model = TimedSeparator(loaded, rate) {
+                android.widget.Toast.makeText(app, it, android.widget.Toast.LENGTH_LONG).show()
+            }
             val info = MediaCodec.BufferInfo()
             var output = codec.outputFormat
             var carry = FloatArray(0)
@@ -279,8 +282,14 @@ class LiveSource(
             // Released.
         } catch (e: Throwable) {
             Log.e("Karaoke", "live separation failed", e)
+            val why = e.message ?: e.javaClass.simpleName
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(app, "Live karaoke failed: $why", android.widget.Toast.LENGTH_LONG).show()
+            }
             // Ends the song instead of leaving it silent.
             endedGen = gen
+        } finally {
+            runCatching { model?.close() }
         }
     }
 }

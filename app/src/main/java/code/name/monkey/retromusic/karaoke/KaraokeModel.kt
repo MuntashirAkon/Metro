@@ -36,8 +36,15 @@ enum class KaraokeModel(
     fun isHere(context: Context): Boolean = java.io.File(context.filesDir, "$directory/ready").exists()
 
     /** Downloads the model if it is not here yet, and loads it. */
-    fun open(context: Context, checkCancelled: () -> Unit, onDownload: (Float) -> Unit): Separator {
-        val files = file.fetch(context, directory, parts, checkCancelled, onDownload)
+    fun open(context: Context, checkCancelled: () -> Unit, onDownload: (Float) -> Unit): Separator =
+        load(fetch(context, checkCancelled, onDownload))
+
+    /** Downloads the model if it is not here yet. */
+    fun fetch(context: Context, checkCancelled: () -> Unit, onDownload: (Float) -> Unit): List<java.io.File> =
+        file.fetch(context, directory, parts, checkCancelled, onDownload)
+
+    /** Loads the model; a GPU model must then be run on this same thread. */
+    fun load(files: List<java.io.File>): Separator {
         return when (this) {
             LIGHT -> SpleeterModel.load(files)
             QUALITY -> MdxModel.load(files)

@@ -130,16 +130,20 @@ class MdxModel private constructor(private val engine: Engine, val usesGpu: Bool
                 val got = FloatArray(SIZE)
                 engine = Engine(files, gpu = true)
                 engine.run(probe, got)
-                var worst = 0f
-                var largest = 0f
+                var error = 0.0
+                var energy = 0.0
                 for (i in 0 until SIZE) {
-                    worst = maxOf(worst, abs(expected[i] - got[i]))
-                    largest = maxOf(largest, abs(expected[i]))
+                    val d = (expected[i] - got[i]).toDouble()
+                    error += d * d
+                    energy += expected[i].toDouble() * expected[i]
                 }
-                Log.i(TAG, "GPU differs by $worst of $largest")
-                gpuNote = String.format(java.util.Locale.US, "GPU differs by %.1f%%", worst / largest * 100)
+                // The root-mean-square difference over the root-mean-square of the answer: one
+                // odd value from the GPU's half precision does not throw the GPU out.
+                val relative = Math.sqrt(error / energy)
+                Log.i(TAG, "GPU differs by $relative (rms)")
+                gpuNote = String.format(java.util.Locale.US, "GPU differs by %.1f%%", relative * 100)
                 // Written so that NaN fails too.
-                if (worst <= largest * 0.05f) engine else null.also { engine.close() }
+                if (relative <= 0.05) engine else null.also { engine.close() }
             } catch (e: Throwable) {
                 Log.w(TAG, "no GPU for karaoke", e)
                 gpuNote = "GPU failed: " + (e.message ?: e.javaClass.simpleName).take(70)
