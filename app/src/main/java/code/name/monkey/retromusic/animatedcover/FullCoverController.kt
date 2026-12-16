@@ -24,6 +24,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import androidx.preference.PreferenceManager
 import code.name.monkey.retromusic.R
@@ -81,7 +82,11 @@ class FullCoverController(
      */
     private val onColorSource: (songId: Long, videoFrame: Bitmap?) -> Unit,
 ) {
-    private class Video(val albumId: Long, val url: String)
+    /**
+     * [albumId] is the key of the video: the album id for Apple's album video, or a negative
+     * [canvasKey] for the Spotify Canvas of one song ([song] is set then).
+     */
+    private class Video(val albumId: Long, val url: String, val song: Song? = null)
 
     /** What is inside the video container right now. */
     private class Content(val video: Video) {
@@ -102,7 +107,9 @@ class FullCoverController(
 
     private val context = container.context.applicationContext
     private val resolver = AnimatedCoverResolver.get(context)
+    private val canvasResolver = SpotifyCanvasResolver.get(context)
     private var enabled = readEnabled()
+    private var canvasEnabled = readCanvasEnabled()
 
     // ---- what we want / what we have
     private var song: Song? = null
@@ -153,6 +160,7 @@ class FullCoverController(
     /** The user turned the setting on/off. */
     fun refresh(song: Song) {
         enabled = readEnabled()
+        canvasEnabled = readCanvasEnabled()
         failedAlbums.clear()
         postersMissing.clear()
         this.song = null
@@ -260,7 +268,27 @@ class FullCoverController(
         wanted = null
         graceUntil = 0L
 
-        if (!enabled || song.albumId < 0 || song.albumId in failedAlbums) return
+        if (!enabled) return
+
+        // The Spotify Canvas of the song comes first, Apple's album video is the fallback
+        if (canvasEnabled) {
+            when (val canvas = peekCanvas(song)) {
+                is SpotifyCanvasResolver.Peek.Found -> if (canvasKey(song) !in failedAlbums) {
+                    wantCanvas(song, canvas.url)
+                    return
+                }
+                SpotifyCanvasResolver.Peek.Unknown -> {
+                    lookupCanvas(song) // the cover stays on screen while searching
+                    return
+                }
+                SpotifyCanvasResolver.Peek.None -> Unit
+            }
+        }
+        selectApple(song)
+    }
+
+    private fun selectApple(song: Song) {
+        if (song.albumId < 0 || song.albumId in failedAlbums) return
 
         val url = AlbumDetailsFragment.sharedEntry(context, song.albumId)?.url
         if (url != null) {
@@ -272,6 +300,36 @@ class FullCoverController(
             lookup(song) // the cover stays on screen while searching
         }
     }
+
+    private fun wantCanvas(song: Song, url: String) {
+        wanted = Video(canvasKey(song), url, song)
+        graceUntil = SystemClock.uptimeMillis() + GRACE_MS
+        loadPoster(canvasKey(song))
+    }
+
+    private fun lookupCanvas(song: Song) {
+        lookupJob = fragment.viewLifecycleOwner.lifecycleScope.launch {
+            val url = canvasResolver.resolve(song.title, song.artistName, song.albumName, song.duration)
+            if (this@FullCoverController.song?.id != song.id) return@launch
+            if (url != null) wantCanvas(song, url) else selectApple(song)
+            invalidate()
+        }
+    }
+
+    private fun peekCanvas(song: Song): SpotifyCanvasResolver.Peek =
+        if (canvasEnabled) {
+            canvasResolver.peek(song.title, song.artistName, song.albumName)
+        } else {
+            SpotifyCanvasResolver.Peek.None
+        }
+
+    /** The key under which the video of [song] is kept: its Canvas when it has one, else its album. */
+    private fun videoKeyOf(song: Song): Long =
+        if (peekCanvas(song) is SpotifyCanvasResolver.Peek.Found && canvasKey(song) !in failedAlbums) {
+            canvasKey(song)
+        } else {
+            song.albumId
+        }
 
     private fun lookup(song: Song) {
         lookupJob = fragment.viewLifecycleOwner.lifecycleScope.launch {
@@ -304,12 +362,22 @@ class FullCoverController(
 
     /** A video is known for this song, so its page must not flash the cover. */
     private fun expectsVideo(song: Song): Boolean {
-        if (!enabled || song.albumId < 0 || song.albumId in failedAlbums) return false
+        if (!enabled) return false
+        when (peekCanvas(song)) {
+            is SpotifyCanvasResolver.Peek.Found -> if (canvasKey(song) !in failedAlbums) return true
+            // its Canvas is looked up first: the cover stays until it is known
+            SpotifyCanvasResolver.Peek.Unknown -> return false
+            SpotifyCanvasResolver.Peek.None -> Unit
+        }
+        if (song.albumId < 0 || song.albumId in failedAlbums) return false
         return AlbumDetailsFragment.sharedEntry(context, song.albumId)?.url != null
     }
 
     private fun usesShownVideo(song: Song): Boolean {
         val video = content?.video ?: return false
+        // a Canvas belongs to its song only; a song with a Canvas of its own does not use the album video
+        if (isCanvasKey(video.albumId)) return video.albumId == canvasKey(song)
+        if (videoKeyOf(song) != song.albumId) return false
         return song.albumId == video.albumId ||
             AlbumDetailsFragment.sharedEntry(context, song.albumId)?.url == video.url
     }
@@ -440,7 +508,7 @@ class FullCoverController(
         covers.forEachCoverPage { pageSong, cover, offset ->
             // have a neighbour's poster in memory before the finger gets there
             if (offset != 0f && abs(offset) < 1.5f && expectsVideo(pageSong)) {
-                loadPoster(pageSong.albumId)
+                loadPoster(videoKeyOf(pageSong))
             }
             val old = coverLevels[pageSong.id]
             val wantedLevel: Float = when {
@@ -658,8 +726,14 @@ class FullCoverController(
         target.captured = false
         exo.playWhenReady = false
         videoView.player = exo
-        val source = HlsMediaSource.Factory(AlbumDetailsFragment.sharedCacheFactory(context))
-            .createMediaSource(MediaItem.fromUri(target.video.url))
+        val dataSource = AlbumDetailsFragment.sharedCacheFactory(context)
+        val item = MediaItem.fromUri(target.video.url)
+        // Apple's album video is HLS; a Canvas is a plain mp4
+        val source = if (isCanvasKey(target.video.albumId)) {
+            ProgressiveMediaSource.Factory(dataSource).createMediaSource(item)
+        } else {
+            HlsMediaSource.Factory(dataSource).createMediaSource(item)
+        }
         exo.setMediaSource(source)
         exo.prepare()
     }
@@ -667,11 +741,17 @@ class FullCoverController(
     private fun onVideoFailed(target: Content, error: PlaybackException) {
         target.broken = true
         val albumId = target.video.albumId
+        val canvas = isCanvasKey(albumId)
         val deadLink = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
         // A dead link (404/403) is forgotten so it gets fetched again next time.
         // Network errors keep the entry: the video may still be playable later/offline.
         if (deadLink) {
-            AlbumDetailsFragment.sharedForget(context, albumId)
+            val owner = target.video.song
+            if (canvas && owner != null) {
+                canvasResolver.forget(owner.title, owner.artistName, owner.albumName)
+            } else if (!canvas) {
+                AlbumDetailsFragment.sharedForget(context, albumId)
+            }
             posters.remove(albumId)
         }
         // With a saved frame and only a network problem, the poster fades back in and stays as
@@ -680,7 +760,13 @@ class FullCoverController(
             target.dead = true
             failedAlbums.add(albumId)
             song?.let { current ->
-                if (current.albumId == albumId || wanted?.sameAs(target.video) == true) {
+                if (canvas) {
+                    // the song falls back to its album video, when it has one
+                    if (wanted?.sameAs(target.video) == true) {
+                        wanted = null
+                        select(current)
+                    }
+                } else if (current.albumId == albumId || wanted?.sameAs(target.video) == true) {
                     failedAlbums.add(current.albumId)
                     wanted = null // the cover comes back
                 }
@@ -708,6 +794,9 @@ class FullCoverController(
 
     private fun readEnabled(): Boolean =
         PreferenceManager.getDefaultSharedPreferences(context).getBoolean(PREF_KEY, true)
+
+    private fun readCanvasEnabled(): Boolean =
+        PreferenceManager.getDefaultSharedPreferences(context).getBoolean(CANVAS_PREF_KEY, false)
 
     // ------------------------------------------------------------------ mini player <-> full
 
@@ -1062,6 +1151,12 @@ class FullCoverController(
     companion object {
         /** SharedPreferences key (boolean, default true) for the settings switch. */
         const val PREF_KEY = "animated_cover_enabled"
+        const val CANVAS_PREF_KEY = "spotify_canvas_enabled"
+
+        // The key of a song's Canvas video: negative, so it never meets an album id (>= 0) or -1
+        private const val CANVAS_KEY_OFFSET = 10L
+        private fun canvasKey(song: Song): Long = -song.id - CANVAS_KEY_OFFSET
+        private fun isCanvasKey(key: Long): Boolean = key <= -CANVAS_KEY_OFFSET
 
         // videoLevel 0 -> 1: first half the cover leaves, second half the video arrives
         private const val VIDEO_IN_MS = 520f

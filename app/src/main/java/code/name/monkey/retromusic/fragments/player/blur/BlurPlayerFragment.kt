@@ -1059,7 +1059,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         if (key == NEW_BLUR_AMOUNT) {
             updateBlur()
         }
-        if (key == FullCoverController.PREF_KEY) {
+        if (key == FullCoverController.PREF_KEY || key == FullCoverController.CANVAS_PREF_KEY) {
             fullCover?.refresh(MusicPlayerRemote.currentSong)
         }
     }

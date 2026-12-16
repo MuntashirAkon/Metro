@@ -777,7 +777,7 @@ class AnimatedCoverResolver private constructor(context: Context) {
     }
 }
 
-private suspend fun Call.await(): Response =
+internal suspend fun Call.await(): Response =
     suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation { runCatching { cancel() } }
         enqueue(
@@ -793,7 +793,7 @@ private suspend fun Call.await(): Response =
         )
     }
 
-private fun ResponseBody.readTextLimited(max: Int): String? {
+internal fun ResponseBody.readTextLimited(max: Int): String? {
     val out = ByteArrayOutputStream()
     val buf = ByteArray(16 * 1024)
     byteStream().use { input ->
