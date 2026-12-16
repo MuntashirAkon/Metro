@@ -569,4 +569,24 @@
     <string name="you_have_to_select_at_least_one_category">عليك اختيار فئة واحدة على الأقل.</string>
     <string name="you_will_be_forwarded_to_the_issue_tracker_website">سيتم تحويلك الى صفحة سجل الاخطاء</string>
     <string name="your_account_data_is_only_used_for_authentication">بيانات حسابك تستخدم لتوثيق فقط.</string>
+    <string name="karaoke">كاريوكي (إزالة صوت المغني)</string>
+    <string name="karaoke_on">تم تشغيل الكاريوكي</string>
+    <string name="karaoke_off">تم إيقاف الكاريوكي</string>
+    <string name="karaoke_downloading">جارٍ تنزيل موديل الصوت (مرة واحدة)… %1$d%%</string>
+    <string name="karaoke_preparing">جارٍ إزالة صوت المغني… %1$d%%</string>
+    <string name="karaoke_background">الاستمرار في الخلفية</string>
+    <string name="karaoke_busy">لسه بيجهز «%1$s»</string>
+    <string name="karaoke_ready">الكاريوكي جاهز لأغنية «%1$s»</string>
+    <string name="karaoke_failed">فشل الكاريوكي: %1$s</string>
+    <string name="karaoke_percent">%1$d%%</string>
+    <string name="karaoke_cancelled">تم الإيقاف</string>
+    <string name="karaoke_vocals">صوت المغني</string>
+    <string name="karaoke_music">صوت الموسيقى</string>
+    <string name="pref_title_karaoke_model">موديل الكاريوكي</string>
+    <string name="pref_title_karaoke_live">فصل الصوت اللحظي</string>
+    <string name="pref_summary_karaoke_live">بيفصل الصوت أثناء تشغيل الأغنية من غير انتظار ومن غير حفظ ملفات. بيستخدم الموديل اللي اخترته فوق (الجودة العالية محتاجة موبايل قوي)، بيستهلك معالج أكتر، وبيبدأ متأخر كام ثانية.</string>
+    <string name="pref_karaoke_model_light">خفيف (أسرع)</string>
+    <string name="pref_karaoke_model_quality">جودة عالية (أبطأ ويحتاج موبايل قوي)</string>
+    <string name="pref_title_karaoke_sync">توقيت الكلمات في الكاريوكي (ms)</string>
+    <string name="pref_summary_karaoke_sync">الكلمات متأخرة: زوّد الرقم. الكلمات سابقة: قلّله. بيأثر على تشغيل الكاريوكي بس.</string>
 </resources>

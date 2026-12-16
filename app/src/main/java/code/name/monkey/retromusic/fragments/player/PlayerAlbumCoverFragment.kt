@@ -22,10 +22,14 @@ import android.os.Bundle
 import android.view.View
 import androidx.annotation.ColorInt
 import androidx.core.animation.doOnEnd
+import androidx.core.os.BundleCompat
 import androidx.core.view.isVisible
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import androidx.viewpager.widget.ViewPager
+import com.google.android.material.card.MaterialCardView
 import code.name.monkey.appthemehelper.util.ColorUtil
 import code.name.monkey.appthemehelper.util.MaterialValueHelper
 import code.name.monkey.retromusic.LYRICS_TYPE
@@ -42,6 +46,7 @@ import code.name.monkey.retromusic.fragments.base.goToLyrics
 import code.name.monkey.retromusic.helper.MusicPlayerRemote
 import code.name.monkey.retromusic.helper.MusicProgressViewUpdateHelper
 import code.name.monkey.retromusic.lyrics.CoverLrcView
+import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.model.lyrics.Lyrics
 import code.name.monkey.retromusic.transform.CarousalPagerTransformer
 import code.name.monkey.retromusic.transform.ParallaxPagerTransformer
@@ -75,6 +80,56 @@ class PlayerAlbumCoverFragment : AbsMusicServiceFragment(R.layout.fragment_playe
     private val lrcView: CoverLrcView get() = binding.lyricsView
 
     var lyrics: Lyrics? = null
+
+    /** Pages were created, moved or settled (see [forEachCoverPage]). */
+    var onCoverPagesChanged: (() -> Unit)? = null
+
+    /**
+     * Calls [action] for every cover page that is currently laid out. [cover] is everything
+     * the page draws (the card with its background and shadow, not only the picture inside it).
+     * [offset] is the page's distance from the centre in page widths (0 = centred, -1 / 1 = the
+     * neighbour pages).
+     */
+    fun forEachCoverPage(action: (song: Song, cover: View, offset: Float) -> Unit) {
+        val pager = _binding?.viewPager ?: return
+        val width = pager.width - pager.paddingLeft - pager.paddingRight
+        if (width <= 0) return
+        for (i in 0 until pager.childCount) {
+            val page = pager.getChildAt(i)
+            if (page.width == 0) continue // not laid out yet: its position means nothing
+            val image = page.findViewById<View>(R.id.player_image) ?: continue
+            val song = songOfPage(page) ?: continue
+            val cover = (image.parent as? MaterialCardView) ?: image
+            action(song, cover, (page.left - pager.paddingLeft - pager.scrollX) / width.toFloat())
+        }
+    }
+
+    // Asked from the page's own fragment, so it can never be matched with the wrong song
+    private fun songOfPage(page: View): Song? {
+        val fragment = runCatching { FragmentManager.findFragment<Fragment>(page) }.getOrNull()
+        val args = (fragment as? AlbumCoverFragment)?.arguments ?: return null
+        // "song" = AlbumCoverFragment's argument key
+        return BundleCompat.getParcelable(args, "song", Song::class.java)
+    }
+
+    /** The big artwork of the page that is currently centred (used by the mini->full morph). */
+    fun currentCoverImage(): View? {
+        val pager = _binding?.viewPager ?: return null
+        var best: View? = null
+        var bestD = Float.MAX_VALUE
+        for (i in 0 until pager.childCount) {
+            val page = pager.getChildAt(i)
+            val img = page.findViewById<View>(R.id.player_image) ?: continue
+            // ViewPager lays pages out side by side and scrolls them with scrollX, so the page
+            // that is really on screen is the one whose centre lands in the middle of the viewport
+            val d = kotlin.math.abs(page.left - pager.scrollX + page.translationX + page.width / 2f - pager.width / 2f)
+            if (d < bestD) {
+                bestD = d
+                best = img
+            }
+        }
+        return best
+    }
 
     fun removeSlideEffect() {
         val transformer = ParallaxPagerTransformer(R.id.player_image)
@@ -252,13 +307,19 @@ class PlayerAlbumCoverFragment : AbsMusicServiceFragment(R.layout.fragment_playe
             adapter = AlbumCoverPagerAdapter(parentFragmentManager, MusicPlayerRemote.playingQueue)
             setCurrentItem(MusicPlayerRemote.position, true)
             onPageSelected(MusicPlayerRemote.position)
+            post { onCoverPagesChanged?.invoke() } // pages are created after the adapter is set
         }
     }
 
-    override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {}
+    override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+        onCoverPagesChanged?.invoke()
+    }
 
     override fun onPageSelected(position: Int) {
         currentPosition = position
+        // Tell the player fragment which song was chosen right away, before the service reports
+        // the change, so a full-screen video can start without waiting for it
+        callbacks?.onPageChosen(position)
         if (binding.viewPager.adapter != null) {
             (binding.viewPager.adapter as AlbumCoverPagerAdapter).receiveColor(
                 colorReceiver,
@@ -271,6 +332,7 @@ class PlayerAlbumCoverFragment : AbsMusicServiceFragment(R.layout.fragment_playe
     }
 
     override fun onPageScrollStateChanged(state: Int) {
+        onCoverPagesChanged?.invoke()
     }
 
 
@@ -306,6 +368,9 @@ class PlayerAlbumCoverFragment : AbsMusicServiceFragment(R.layout.fragment_playe
         fun onColorChanged(color: MediaNotificationProcessor)
 
         fun onFavoriteToggled()
+
+        /** The pager settled on [position] (swipe or programmatic); default: ignore. */
+        fun onPageChosen(position: Int) {}
     }
 
     companion object {

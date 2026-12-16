@@ -18,7 +18,7 @@ import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
+import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.FragmentActivity
 import androidx.recyclerview.widget.RecyclerView
 import code.name.monkey.retromusic.R
@@ -28,7 +28,9 @@ import code.name.monkey.retromusic.glide.RetroGlideExtension.asBitmapPalette
 import code.name.monkey.retromusic.glide.RetroGlideExtension.songCoverOptions
 import code.name.monkey.retromusic.glide.RetroMusicColoredTarget
 import code.name.monkey.retromusic.interfaces.IGenreClickListener
+import android.util.LruCache
 import code.name.monkey.retromusic.model.Genre
+import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.util.MusicUtil
 import code.name.monkey.retromusic.util.color.MediaNotificationProcessor
 import com.bumptech.glide.Glide
@@ -69,7 +71,11 @@ class GenreAdapter(
     }
 
     private fun loadGenreImage(genre: Genre, holder: GenreAdapter.ViewHolder) {
-        val genreSong = MusicUtil.songByGenre(genre.id)
+        // كان بيعمل query على الـ main thread لكل كرت مع كل bind (وأنت راجع من التفاصيل كمان).
+        // دلوقتي بيتحسب مرة وبيتخزّن، ومفتاحه بيتغير لو عدد أغاني الـ genre اتغير.
+        val cacheKey = 31 * genre.id.hashCode() + genre.songCount
+        val genreSong: Song = coverSongCache.get(cacheKey)
+            ?: MusicUtil.songByGenre(genre.id).also { coverSongCache.put(cacheKey, it) }
         Glide.with(activity)
             .asBitmapPalette()
             .songCoverOptions(genreSong)
@@ -79,14 +85,17 @@ class GenreAdapter(
                     setColors(holder, colors)
                 }
             })
-        // Just for a bit of shadow around image
-        holder.binding.image.outlineProvider = ViewOutlineProvider.BOUNDS
     }
 
     private fun setColors(holder: ViewHolder, color: MediaNotificationProcessor) {
-        holder.binding.imageContainerCard.setCardBackgroundColor(color.backgroundColor)
-        holder.binding.title.setTextColor(color.primaryTextColor)
-        holder.binding.text.setTextColor(color.secondaryTextColor)
+        // Oto-style: dark muted tint of the cover color, light text on top
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(color.backgroundColor, hsl)
+        hsl[1] = (hsl[1] * 0.4f).coerceAtMost(0.35f)
+        hsl[2] = 0.2f
+        holder.binding.imageContainerCard.setCardBackgroundColor(ColorUtils.HSLToColor(hsl))
+        holder.binding.title.setTextColor(0xFFE6E1E5.toInt())
+        holder.binding.text.setTextColor(0xB3E6E1E5.toInt())
     }
 
     override fun getItemCount(): Int {
@@ -99,6 +108,10 @@ class GenreAdapter(
         notifyDataSetChanged()
     }
 
+    companion object {
+        private val coverSongCache = LruCache<Int, Song>(512)
+    }
+
     inner class ViewHolder(val binding: ItemGenreBinding) : RecyclerView.ViewHolder(binding.root),
         View.OnClickListener {
         override fun onClick(v: View?) {
@@ -107,6 +120,10 @@ class GenreAdapter(
 
         init {
             itemView.setOnClickListener(this)
+            binding.image.shapeAppearanceModel = binding.image.shapeAppearanceModel
+                .toBuilder()
+                .setAllCornerSizes(8f * activity.resources.displayMetrics.density)
+                .build()
         }
     }
 }

@@ -14,28 +14,40 @@
  */
 package code.name.monkey.retromusic.fragments.player.blur
 
+import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.updateLayoutParams
+import androidx.transition.ChangeBounds
+import androidx.transition.TransitionManager
 import code.name.monkey.appthemehelper.util.ColorUtil
 import code.name.monkey.appthemehelper.util.MaterialValueHelper
 import code.name.monkey.appthemehelper.util.TintHelper
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.databinding.FragmentBlurPlayerPlaybackControlsBinding
 import code.name.monkey.retromusic.extensions.applyColor
-import code.name.monkey.retromusic.extensions.getSongInfo
-import code.name.monkey.retromusic.extensions.hide
-import code.name.monkey.retromusic.extensions.show
 import code.name.monkey.retromusic.fragments.base.AbsPlayerControlsFragment
 import code.name.monkey.retromusic.fragments.base.goToAlbum
 import code.name.monkey.retromusic.fragments.base.goToArtist
 import code.name.monkey.retromusic.helper.MusicPlayerRemote
-import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.color.MediaNotificationProcessor
+import com.google.android.material.shape.RelativeCornerSize
+import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.slider.Slider
 
 class BlurPlaybackControlsFragment :
@@ -81,14 +93,7 @@ class BlurPlaybackControlsFragment :
     private fun updateSong() {
         val song = MusicPlayerRemote.currentSong
         binding.title.text = song.title
-        binding.text.text = String.format("%s • %s", song.artistName, song.albumName)
-
-        if (PreferenceUtil.isSongInfo) {
-            binding.songInfo.show()
-            binding.songInfo.text = getSongInfo(song)
-        } else {
-            binding.songInfo.hide()
-        }
+        binding.text.text = song.artistName
     }
 
     override fun onServiceConnected() {
@@ -117,33 +122,30 @@ class BlurPlaybackControlsFragment :
 
     override fun setColor(color: MediaNotificationProcessor) {
         lastPlaybackControlsColor = Color.WHITE
-        lastDisabledPlaybackControlsColor =
-            ContextCompat.getColor(requireContext(), code.name.monkey.appthemehelper.R.color.md_grey_500)
+        // Disabled repeat/shuffle = 40% white (same as Oto Music), visible on light covers too
+        lastDisabledPlaybackControlsColor = ColorUtils.setAlphaComponent(Color.WHITE, 102)
 
-        binding.title.setTextColor(lastPlaybackControlsColor)
-
-        binding.songCurrentProgress.setTextColor(lastPlaybackControlsColor)
-        binding.songTotalTime.setTextColor(lastPlaybackControlsColor)
+        // Title is full white; artist and times are softer white (70%)
+        val softWhite = ColorUtils.setAlphaComponent(Color.WHITE, 179)
+        binding.title.setTextColor(Color.WHITE)
+        binding.text.setTextColor(softWhite)
+        binding.songCurrentProgress.setTextColor(softWhite)
+        binding.songTotalTime.setTextColor(softWhite)
 
         updateRepeatState()
         updateShuffleState()
         updatePrevNextColor()
 
-        binding.text.setTextColor(lastPlaybackControlsColor)
-        binding.songInfo.setTextColor(lastDisabledPlaybackControlsColor)
-
-        binding.progressSlider.applyColor(lastPlaybackControlsColor)
+        binding.progressSlider.applyColor(Color.WHITE)
+        // Apple Music look: translucent white progress (44%) on a fainter track (19%),
+        // no visible thumb and no halo
+        binding.progressSlider.trackActiveTintList =
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(Color.WHITE, 112))
+        binding.progressSlider.trackInactiveTintList =
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(Color.WHITE, 48))
+        binding.progressSlider.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        binding.progressSlider.haloTintList = ColorStateList.valueOf(Color.TRANSPARENT)
         volumeFragment?.setTintableColor(lastPlaybackControlsColor)
-        setFabColor(lastPlaybackControlsColor)
-    }
-
-    private fun setFabColor(i: Int) {
-        TintHelper.setTintAuto(
-            binding.playPauseButton,
-            MaterialValueHelper.getPrimaryTextColor(context, ColorUtil.isColorLight(i)),
-            false
-        )
-        TintHelper.setTintAuto(binding.playPauseButton, i, true)
     }
 
     private fun setUpPlayPauseFab() {
@@ -158,11 +160,9 @@ class BlurPlaybackControlsFragment :
     }
 
     private fun updatePlayPauseDrawableState() {
-        if (MusicPlayerRemote.isPlaying) {
-            binding.playPauseButton.setImageResource(R.drawable.ic_pause)
-        } else {
-            binding.playPauseButton.setImageResource(R.drawable.ic_play_arrow_white_32dp)
-        }
+        binding.playPauseButton.setImageResource(
+            if (MusicPlayerRemote.isPlaying) R.drawable.ic_blur_pause else R.drawable.ic_blur_play
+        )
     }
 
     public override fun show() {
@@ -179,6 +179,30 @@ class BlurPlaybackControlsFragment :
             scaleX = 0f
             scaleY = 0f
             rotation = 0f
+        }
+    }
+
+    /**
+     * Queue mode (the queue list is shown above): the title/artist make room for the small cover
+     * on their left and the transport row moves closer to the progress bar. Animated.
+     */
+    fun setQueueMode(enabled: Boolean, animate: Boolean = true) {
+        val b = _binding ?: return
+        if (animate) {
+            TransitionManager.beginDelayedTransition(
+                b.root as ViewGroup,
+                ChangeBounds().apply {
+                    duration = 350
+                    interpolator = DecelerateInterpolator(1.6f)
+                }
+            )
+        }
+        val d = resources.displayMetrics.density
+        val textStart = ((if (enabled) 88 else 32) * d).toInt()
+        b.title.updateLayoutParams<ConstraintLayout.LayoutParams> { marginStart = textStart }
+        b.text.updateLayoutParams<ConstraintLayout.LayoutParams> { marginStart = textStart }
+        b.playPauseButton.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            topMargin = ((if (enabled) 16 else 36) * d).toInt()
         }
     }
 

@@ -15,6 +15,8 @@
         <item name="rectSelector">@drawable/rect_selector</item>
         <item name="materialCardViewStyle">@style/Widget.Material3.CardView.Elevated</item>
         <item name="materialButtonStyle">@style/MaterialButtonTheme</item>
+        <item name="popupMenuStyle">@style/MaterialPopupMenuStyle</item>
+        <item name="popupMenuBackground">@drawable/glass_popup_background</item>
     </style>
 
     <style name="Theme.RetroMusic.Notification" parent="@android:style/TextAppearance.StatusBar.EventContent" />
@@ -125,7 +127,7 @@
     </style>
 
     <style name="MaterialPopupMenuStyle" parent="Widget.Material3.PopupMenu">
-        <item name="android:popupBackground">@drawable/popup_background</item>
+        <item name="android:popupBackground">@drawable/glass_popup_background</item>
     </style>
 
     <style name="CenteredCheckBoxTheme">
@@ -261,4 +263,9 @@
         <item name="thumbRadius">6dp</item>
         <item name="haloRadius">18dp</item>
     </style>
+
+    <style name="RoundedCornersSmall" parent="ShapeAppearance.MaterialComponents">
+        <item name="cornerSize">8dp</item>
+    </style>
+
 </resources>

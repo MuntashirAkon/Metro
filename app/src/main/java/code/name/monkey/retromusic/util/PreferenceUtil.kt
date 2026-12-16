@@ -124,12 +124,26 @@ object PreferenceUtil {
             putString(SAF_SDCARD_URI, value)
         }
 
-    var albumArtistsOnly
+        var albumArtistsOnly
         get() = sharedPreferences.getBoolean(
             ALBUM_ARTISTS_ONLY,
             false
         )
         set(value) = sharedPreferences.edit { putBoolean(ALBUM_ARTISTS_ONLY, value) }
+
+    var multiArtistsEnabled
+        get() = sharedPreferences.getBoolean(
+            "multi_artists_enabled",
+            false
+        )
+        set(value) = sharedPreferences.edit { putBoolean("multi_artists_enabled", value) }
+
+    var includeSingles
+        get() = sharedPreferences.getBoolean(
+            "include_singles",
+            true
+        )
+        set(value) = sharedPreferences.edit { putBoolean("include_singles", value) }
 
     var albumDetailSongSortOrder
         get() = sharedPreferences.getStringOrDefault(
@@ -646,6 +660,30 @@ object PreferenceUtil {
         get() = sharedPreferences.getBoolean(SHOW_LYRICS, false)
         set(value) = sharedPreferences.edit { putBoolean(SHOW_LYRICS, value) }
 
+    /** Whether the translate button of the lyrics is switched on. */
+    var showLyricsTranslation: Boolean
+        get() = sharedPreferences.getBoolean(SHOW_LYRICS_TRANSLATION, false)
+        set(value) = sharedPreferences.edit { putBoolean(SHOW_LYRICS_TRANSLATION, value) }
+
+    /** "auto" follows the device language. */
+    val lyricsTranslationLanguage: String
+        get() = sharedPreferences.getString(LYRICS_TRANSLATION_LANGUAGE, "auto") ?: "auto"
+
+    /**
+     * Every saved AI key, in the order they are tried. They are stored in the same setting as
+     * before, one per line, so a single key saved by an older version still works.
+     */
+    var lyricsTranslationApiKeys: List<String>
+        get() = (sharedPreferences.getString(LYRICS_TRANSLATION_API_KEY, "") ?: "")
+            .split(Regex("[\\s,;]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        set(value) = sharedPreferences.edit {
+            putString(LYRICS_TRANSLATION_API_KEY, value.joinToString("\n"))
+        }
+
+    /** The first saved key, or "" when there is none. */
+    val lyricsTranslationApiKey: String
+        get() = lyricsTranslationApiKeys.firstOrNull() ?: ""
+
     val rememberLastTab: Boolean
         get() = sharedPreferences.getBoolean(REMEMBER_LAST_TAB, true)
 
@@ -705,6 +743,10 @@ object PreferenceUtil {
     val lyricsScreenOn
         get() = sharedPreferences.getBoolean(SCREEN_ON_LYRICS, false)
 
+    /** How late the lyrics are shown (ms): for sound that comes out later than the player says. */
+    val lyricsOffsetMs: Int
+        get() = sharedPreferences.getInt("lyrics_offset_ms", 0)
+
     val circlePlayButton
         get() = sharedPreferences.getBoolean(CIRCLE_PLAY_BUTTON, false)
 
@@ -713,6 +755,43 @@ object PreferenceUtil {
 
     val swipeDownToDismiss
         get() = sharedPreferences.getBoolean(SWIPE_DOWN_DISMISS, true)
+
+    // ---------- Glass (liquid glass) ----------
+    const val GLASS_ENABLED = "glass_enabled"
+    const val GLASS_MATERIAL = "glass_material"
+    const val GLASS_COLOUR = "glass_colour"
+    const val GLASS_FROST = "glass_frost"
+    const val GLASS_FILM = "glass_film"
+    const val GLASS_TINT = "glass_tint"
+    const val GLASS_COMPACT = "glass_compact"
+
+    var glassEnabled: Boolean
+        get() = sharedPreferences.getBoolean(GLASS_ENABLED, false)
+        set(value) = sharedPreferences.edit { putBoolean(GLASS_ENABLED, value) }
+
+    // "fastest" | "balanced" | "quality"
+    val glassMaterial: String
+        get() = sharedPreferences.getString(GLASS_MATERIAL, "quality") ?: "quality"
+
+    // 0..100
+    val glassColour: Int
+        get() = sharedPreferences.getInt(GLASS_COLOUR, 50)
+
+    // blur radius in dp, 0..25
+    val glassFrost: Int
+        get() = sharedPreferences.getInt(GLASS_FROST, 8)
+
+    // 0..100
+    val glassFilm: Int
+        get() = sharedPreferences.getInt(GLASS_FILM, 50)
+
+    // shrink the bar into a round home button while scrolling down
+    val glassCompact: Boolean
+        get() = sharedPreferences.getBoolean(GLASS_COMPACT, true)
+
+    // "none" | "accent" | "red" | "orange" | "yellow" | "green" | "cyan" | "blue" | "purple" | "pink"
+    val glassTint: String
+        get() = sharedPreferences.getString(GLASS_TINT, "none") ?: "none"
 }
 
 enum class CoverLyricsType {
