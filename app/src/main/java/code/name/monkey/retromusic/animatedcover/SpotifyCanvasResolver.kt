@@ -70,6 +70,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
     private var accessToken: Token? = null
     private var clientToken: String? = null
     private var clientTokenAtMs = 0L
+    private var sessionFailedAtMs = 0L
 
     // peek() runs for every page on every frame of the player: answers are kept in memory
     private val memo = HashMap<String, Peek>()
@@ -331,6 +332,14 @@ class SpotifyCanvasResolver private constructor(context: Context) {
 
     private suspend fun ensureTokens(): Boolean {
         val now = System.currentTimeMillis()
+        // a session that could not be made is not asked for again at once, for every song
+        if (now - sessionFailedAtMs < SESSION_RETRY_MS) return false
+        val made = makeSession(now)
+        if (!made) sessionFailedAtMs = now
+        return made
+    }
+
+    private suspend fun makeSession(now: Long): Boolean {
         val token = accessToken
         if (token == null || now >= token.expiresAtMs - 60_000) {
             accessToken = fetchAccessToken() ?: return false
@@ -386,6 +395,30 @@ class SpotifyCanvasResolver private constructor(context: Context) {
     }
 
     private suspend fun fetchClientToken(): String? {
+        // The device id of the web player is its "sp_t" cookie. Should Spotify refuse that one
+        // (HTTP 400), the same id without dashes is tried once.
+        val cookieId = cookies["sp_t"] ?: fallbackDeviceId
+        val ids = listOf(cookieId, cookieId.replace("-", "")).distinct()
+        var lastError = ""
+        for (deviceId in ids) {
+            when (val r = requestClientToken(deviceId)) {
+                is ClientTokenResult.Granted -> return r.token
+                is ClientTokenResult.Refused -> {
+                    lastError = r.reason
+                    if (r.code != 400) break
+                }
+            }
+        }
+        diag("client token: $lastError")
+        return null
+    }
+
+    private sealed class ClientTokenResult {
+        class Granted(val token: String) : ClientTokenResult()
+        class Refused(val code: Int, val reason: String) : ClientTokenResult()
+    }
+
+    private suspend fun requestClientToken(deviceId: String): ClientTokenResult {
         return try {
             val payload = JSONObject().put(
                 "client_data",
@@ -399,32 +432,39 @@ class SpotifyCanvasResolver private constructor(context: Context) {
                             .put("device_model", "unknown")
                             .put("os", "android")
                             .put("os_version", "unknown")
-                            .put("device_id", cookies["sp_t"] ?: fallbackDeviceId)
+                            .put("device_id", deviceId)
                             .put("device_type", "computer"),
                     ),
             ).toString()
+            // As bytes: OkHttp adds no "; charset=utf-8" to the content type then, so the header is
+            // exactly "application/json" like Metrolist's client sends it
             val request = Request.Builder().url(CLIENT_TOKEN_URL)
                 .header("Accept", "application/json")
                 .header("Origin", OPEN_URL)
                 .header("Referer", "$OPEN_URL/")
                 .header("User-Agent", UA)
-                .post(payload.toRequestBody("application/json".toMediaType()))
+                .post(payload.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
                 .build()
-            client.newCall(request).await().use<Response, String?> { r ->
+            client.newCall(request).await().use<Response, ClientTokenResult> { r ->
+                val text = r.body?.readTextLimited(MAX_JSON)
                 if (!r.isSuccessful) {
-                    diag("client token: HTTP ${r.code}")
-                    return@use null
+                    return@use ClientTokenResult.Refused(
+                        r.code,
+                        "HTTP ${r.code} ${text.orEmpty().replace(Regex("\\s+"), " ").take(100)}".trim(),
+                    )
                 }
-                val json = r.body?.readTextLimited(MAX_JSON)?.let { parseObject(it) }
+                val json = text?.let { parseObject(it) }
                 val token = json?.optJSONObject("granted_token")?.optString("token")?.takeIf { it.isNotBlank() }
-                if (token == null) diag("client token: none granted (${json?.optString("response_type").orEmpty()})")
-                token
+                    ?: return@use ClientTokenResult.Refused(
+                        r.code,
+                        "none granted (${json?.optString("response_type").orEmpty()})",
+                    )
+                ClientTokenResult.Granted(token)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            diag("client token: ${e.javaClass.simpleName}")
-            null
+            ClientTokenResult.Refused(-1, e.javaClass.simpleName)
         }
     }
 
@@ -492,6 +532,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
         private const val MAX_JSON = 1024 * 1024
         private const val MAX_ENTRIES = 2000
         private const val MAX_MEMO = 256
+        private const val SESSION_RETRY_MS = 60_000L
         private const val FOUND_TTL_MS = 14L * 24 * 60 * 60 * 1000
         private const val MISSING_TTL_MS = 3L * 24 * 60 * 60 * 1000
         private const val CLIENT_TOKEN_TTL_MS = 13L * 24 * 60 * 60 * 1000
