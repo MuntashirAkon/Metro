@@ -20,6 +20,8 @@ import android.view.View
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import code.name.monkey.retromusic.*
+import code.name.monkey.retromusic.animatedcover.FullCoverController
+import code.name.monkey.retromusic.animatedcover.SpotifyCanvasResolver
 import code.name.monkey.retromusic.lyrics.translate.LyricsTranslator
 import code.name.monkey.retromusic.lyrics.translate.TranslationKeysDialog
 import code.name.monkey.retromusic.util.PreferenceUtil
@@ -66,6 +68,23 @@ class NowPlayingSettingsFragment : AbsSettingsFragment(),
         }
     }
 
+    /** Under the Canvas switch: what the last lookup that found nothing ran into, to see why. */
+    private fun updateSpotifyCanvasSummary() {
+        val preference: Preference? = findPreference(FullCoverController.CANVAS_PREF_KEY)
+        val last = SpotifyCanvasResolver.get(requireContext()).lastDiagnostic()
+        val base = getString(R.string.pref_summary_spotify_canvas)
+        preference?.summary = if (last.isNullOrBlank()) {
+            base
+        } else {
+            base + "\n" + getString(R.string.pref_spotify_canvas_last_lookup, last)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateSpotifyCanvasSummary()
+    }
+
     private fun updateAlbumCoverStyleSummary() {
         val preference: Preference? = findPreference(ALBUM_COVER_STYLE)
         preference?.setSummary(PreferenceUtil.albumCoverStyle.titleRes)
@@ -80,6 +99,7 @@ class NowPlayingSettingsFragment : AbsSettingsFragment(),
         super.onViewCreated(view, savedInstanceState)
         PreferenceUtil.registerOnSharedPreferenceChangedListener(this)
         setupTranslationKeys()
+        updateSpotifyCanvasSummary()
         val preference: Preference? = findPreference(ALBUM_COVER_TRANSFORM)
         preference?.setOnPreferenceChangeListener { albumPrefs, newValue ->
             setSummary(albumPrefs, newValue)

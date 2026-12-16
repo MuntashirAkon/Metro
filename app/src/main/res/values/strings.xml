@@ -606,4 +606,5 @@
     </string-array>
     <string name="pref_title_spotify_canvas">Spotify Canvas</string>
     <string name="pref_summary_spotify_canvas">Play the looping Spotify Canvas video behind the Blur player when a song has one. Unofficial and can stop working at any time. Uses more mobile data and storage.</string>
+    <string name="pref_spotify_canvas_last_lookup">Last lookup: %1$s</string>
 </resources>

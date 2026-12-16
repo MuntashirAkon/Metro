@@ -63,7 +63,10 @@ class SpotifyCanvasResolver private constructor(context: Context) {
         .build()
 
     // The anonymous session lives only in memory; a new one costs two small requests.
-    private val deviceId = UUID.randomUUID().toString()
+    // Like the web player, the cookies of the token response are kept and sent back to open.spotify.com,
+    // and the client token is asked for with the device id the cookie "sp_t" gives.
+    private val fallbackDeviceId = UUID.randomUUID().toString()
+    private val cookies = LinkedHashMap<String, String>()
     private var accessToken: Token? = null
     private var clientToken: String? = null
     private var clientTokenAtMs = 0L
@@ -91,6 +94,14 @@ class SpotifyCanvasResolver private constructor(context: Context) {
             memo[memoKey] = answer
         }
         return answer
+    }
+
+    /** What the last lookup that did not find a Canvas ran into (shown in the settings), or null. */
+    fun lastDiagnostic(): String? = prefs.getString(DIAG_KEY, null)
+
+    private fun diag(message: String) {
+        Log.i(TAG, message)
+        prefs.edit().putString(DIAG_KEY, message).apply()
     }
 
     /** Forget a link that no longer plays, so it is looked up again next time. */
@@ -140,7 +151,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "canvas lookup failed: ${e.javaClass.simpleName}")
+                diag("lookup crashed: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}")
                 null
             }
         }
@@ -152,6 +163,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
         val primary = artist.split(ARTIST_SPLIT).firstOrNull { it.isNotBlank() }
         val tried = HashSet<String>()
         var failed = false
+        var indexNote = ""
         for (candidateAlbum in listOf(album.ifBlank { null }, null).distinct()) {
             for (i in 0 until minOf(items.length(), 10)) {
                 val track = items.optJSONObject(i)?.optJSONObject("item")?.optJSONObject("data") ?: continue
@@ -180,12 +192,22 @@ class SpotifyCanvasResolver private constructor(context: Context) {
                     foundPrimaryArtist = names.firstOrNull(),
                 )
                 if (!found || !tried.add(id)) continue
-                when (val r = publicCanvas(id)) {
-                    is Lookup.Found -> return r
+                val r = publicCanvas(id)
+                indexNote = lastIndexNote
+                when (r) {
+                    is Lookup.Found -> {
+                        diag("found a Canvas")
+                        return r
+                    }
                     Lookup.Failed -> failed = true
                     Lookup.Missing -> Unit
                 }
             }
+        }
+        if (tried.isEmpty()) {
+            diag("Spotify found ${items.length()} results but none matches \"$title\" by \"$artist\"")
+        } else {
+            diag("matched ${tried.size} Spotify track(s) but no Canvas in the public indexes ($indexNote)")
         }
         return if (failed) Lookup.Failed else Lookup.Missing
     }
@@ -220,7 +242,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
         for (attempt in 0..1) {
             if (!ensureTokens()) return null
             val access = accessToken?.value ?: return null
-            val client = clientToken ?: return null
+            val clientTok = clientToken ?: return null
             val request = Request.Builder()
                 .url(PATHFINDER_URL)
                 .header("Accept", "application/json")
@@ -230,27 +252,36 @@ class SpotifyCanvasResolver private constructor(context: Context) {
                 .header("app-platform", "WebPlayer")
                 .header("spotify-app-version", APP_VERSION)
                 .header("Authorization", "Bearer $access")
-                .header("client-token", client)
+                .header("client-token", clientTok)
                 .post(body.toRequestBody("application/json;charset=UTF-8".toMediaType()))
                 .build()
-            val text = this.client.newCall(request).await().use { r ->
+            var code = 0
+            val text = client.newCall(request).await().use { r ->
+                code = r.code
                 if (r.code == 401) {
                     resetTokens()
                     return@use null
                 }
-                if (!r.isSuccessful) return null
+                if (!r.isSuccessful) return@use null
                 r.body?.readTextLimited(MAX_JSON)
             }
             if (text == null) {
-                if (attempt == 0) continue else return null
+                if (code == 401 && attempt == 0) continue
+                diag("search: HTTP $code")
+                return null
             }
-            val json = JSONObject(text)
-            if (json.has("errors")) return null
+            val json = parseObject(text)
+            if (json == null || json.has("errors")) {
+                diag("search: Spotify answered with an error (${text.take(120)})")
+                return null
+            }
             return json.optJSONObject("data")?.optJSONObject("searchV2")
                 ?.optJSONObject("topResultsV2")?.optJSONArray("itemsV2") ?: JSONArray()
         }
         return null
     }
+
+    private var lastIndexNote = ""
 
     /** The canvas of a Spotify track from the public canvas indexes (Spotify gives none to anonymous sessions). */
     private suspend fun publicCanvas(trackId: String): Lookup {
@@ -272,22 +303,25 @@ class SpotifyCanvasResolver private constructor(context: Context) {
         } else if (!aura.notFound) {
             failed = true
         }
+        lastIndexNote = "spicylyrics ${spicy.describe()}, auramusic ${aura.describe()}"
         return if (failed) Lookup.Failed else Lookup.Missing
     }
 
-    private class Text(val ok: Boolean, val notFound: Boolean, val body: String?)
+    private class Text(val ok: Boolean, val notFound: Boolean, val body: String?, val code: Int) {
+        fun describe(): String = if (code > 0) (if (ok) "answered with no Canvas" else "HTTP $code") else "no answer"
+    }
 
     private suspend fun getText(url: String, max: Int): Text {
         return try {
             val request = Request.Builder().url(url).header("Accept", "application/json")
                 .header("User-Agent", UA).build()
             client.newCall(request).await().use { r ->
-                Text(r.isSuccessful, r.code == 404, if (r.isSuccessful) r.body?.readTextLimited(max) else null)
+                Text(r.isSuccessful, r.code == 404, if (r.isSuccessful) r.body?.readTextLimited(max) else null, r.code)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Text(ok = false, notFound = false, body = null)
+            Text(ok = false, notFound = false, body = null, code = -1)
         }
     }
 
@@ -318,15 +352,27 @@ class SpotifyCanvasResolver private constructor(context: Context) {
             val code = totp(System.currentTimeMillis())
             val url = "$OPEN_URL/api/token?reason=init&productType=web-player&totp=$code" +
                 "&totpServer=$code&totpVer=$TOTP_VERSION"
-            val request = Request.Builder().url(url)
+            val builder = Request.Builder().url(url)
                 .header("Accept", "*/*")
                 .header("Referer", "$OPEN_URL/")
                 .header("User-Agent", UA)
-                .build()
-            client.newCall(request).await().use<Response, Token?> { r ->
-                if (!r.isSuccessful) return@use null
-                val json = r.body?.readTextLimited(MAX_JSON)?.let { parseObject(it) } ?: return@use null
-                val value = json.optString("accessToken").takeIf { it.isNotBlank() } ?: return@use null
+            if (cookies.isNotEmpty()) builder.header("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
+            client.newCall(builder.build()).await().use<Response, Token?> { r ->
+                for (raw in r.headers("Set-Cookie")) {
+                    val pair = raw.substringBefore(';')
+                    val name = pair.substringBefore('=').trim()
+                    if (name.isNotEmpty() && pair.contains('=')) cookies[name] = pair.substringAfter('=').trim()
+                }
+                if (!r.isSuccessful) {
+                    diag("access token: HTTP ${r.code}")
+                    return@use null
+                }
+                val json = r.body?.readTextLimited(MAX_JSON)?.let { parseObject(it) }
+                val value = json?.optString("accessToken")?.takeIf { it.isNotBlank() }
+                if (json == null || value == null) {
+                    diag("access token: the answer has no token")
+                    return@use null
+                }
                 val expires = json.optLong("accessTokenExpirationTimestampMs", 0L)
                     .takeIf { it > 0 } ?: (System.currentTimeMillis() + 30 * 60_000L)
                 Token(value, expires)
@@ -334,6 +380,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            diag("access token: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -352,7 +399,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
                             .put("device_model", "unknown")
                             .put("os", "android")
                             .put("os_version", "unknown")
-                            .put("device_id", deviceId)
+                            .put("device_id", cookies["sp_t"] ?: fallbackDeviceId)
                             .put("device_type", "computer"),
                     ),
             ).toString()
@@ -364,13 +411,19 @@ class SpotifyCanvasResolver private constructor(context: Context) {
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .build()
             client.newCall(request).await().use<Response, String?> { r ->
-                if (!r.isSuccessful) return@use null
-                r.body?.readTextLimited(MAX_JSON)?.let { parseObject(it) }
-                    ?.optJSONObject("granted_token")?.optString("token")?.takeIf { it.isNotBlank() }
+                if (!r.isSuccessful) {
+                    diag("client token: HTTP ${r.code}")
+                    return@use null
+                }
+                val json = r.body?.readTextLimited(MAX_JSON)?.let { parseObject(it) }
+                val token = json?.optJSONObject("granted_token")?.optString("token")?.takeIf { it.isNotBlank() }
+                if (token == null) diag("client token: none granted (${json?.optString("response_type").orEmpty()})")
+                token
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            diag("client token: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -433,6 +486,7 @@ class SpotifyCanvasResolver private constructor(context: Context) {
     companion object {
         private const val TAG = "SpotifyCanvas"
         private const val PREFS = "spotify_canvas_cache"
+        private const val DIAG_KEY = "last_diagnostic"
         private const val CACHE_VERSION = "s1"
         private const val MAX_FIELD = 4096
         private const val MAX_JSON = 1024 * 1024
