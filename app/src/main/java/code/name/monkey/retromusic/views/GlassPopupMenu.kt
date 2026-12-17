@@ -104,11 +104,6 @@ private class GlassMenuWindow(
 
     private fun dp(value: Int) = (value * density).toInt()
 
-    private companion object {
-        /** From this darkness the text is white whatever the page behind is. */
-        const val WHITE_INK_FROM = 35
-    }
-
     private fun findActivity(): Activity? {
         var c: Context? = context
         while (c != null) {
@@ -125,7 +120,6 @@ private class GlassMenuWindow(
         if (!anchor.isAttachedToWindow || rootMenu.size() == 0) return false
 
         layer = GlassHelper.createPopupLayer(context, decor, 24)
-        applyDarkness(layer)
         column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(10), 0, dp(10))
@@ -231,28 +225,6 @@ private class GlassMenuWindow(
             if (anchor.isAttachedToWindow) reveal() else onDismiss?.invoke()
         }
         return true
-    }
-
-    /**
-     * Darkens the menu by the "Menu darkness" setting. 0 leaves the glass as it is: its tone
-     * follows the page behind. Above 0 a charcoal veil (#1C1C1E, up to about 85%) goes over the
-     * blurred page, and from [WHITE_INK_FROM] the text is white whatever the page is, so it
-     * stays readable over a bright one.
-     */
-    private fun applyDarkness(layer: GlassLayer) {
-        val darkness = PreferenceUtil.glassMenuDarkness.coerceIn(0, 100)
-        if (darkness == 0) return
-        val veil = Color.argb((darkness / 100f * 217).toInt(), 0x1C, 0x1C, 0x1E)
-        if (darkness >= WHITE_INK_FROM) {
-            layer.followsPage = false
-            layer.pageColor = Color.BLACK // dark tone: white ink, dark rim
-        }
-        if (layer.live) {
-            layer.filmColor = veil
-        } else {
-            // no live blur (Fastest, or below Android 12): a flat slab
-            layer.setBackgroundColor(veil)
-        }
     }
 
     private fun inkColor(): Int =

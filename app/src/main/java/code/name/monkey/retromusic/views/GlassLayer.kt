@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.graphics.ColorUtils
+import code.name.monkey.retromusic.util.PreferenceUtil
 import com.google.android.material.color.MaterialColors
 import kotlin.math.ceil
 
@@ -151,7 +152,16 @@ class GlassLayer(context: Context) : FrameLayout(context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             drawGlass(canvas)
         }
+        drawDarkness(canvas)
         syncTone(force = false)
+    }
+
+    /** The "Darkness" setting: a charcoal veil over the glass, for every glass surface. */
+    private fun drawDarkness(canvas: Canvas) {
+        val darkness = PreferenceUtil.glassDarkness.coerceIn(0, 100)
+        if (darkness > 0) {
+            canvas.drawColor(Color.argb((darkness / 100f * VEIL_MAX_ALPHA).toInt(), 0x1C, 0x1C, 0x1E))
+        }
     }
 
     /**
@@ -165,7 +175,10 @@ class GlassLayer(context: Context) : FrameLayout(context) {
         lastSample = now
         seenPageVersion = pageVersion
         val page = pageColor ?: if (followsPage) currentPageColor else null
-        val light = if (page != null) {
+        val light = if (PreferenceUtil.glassDarkness >= WHITE_INK_FROM) {
+            // dark glass: the text is white whatever the page is
+            false
+        } else if (page != null) {
             ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(page, 255)) > PAGE_LIGHT_THRESHOLD
         } else {
             val surface = MaterialColors.getColor(
@@ -315,6 +328,13 @@ class GlassLayer(context: Context) : FrameLayout(context) {
         }
 
         val DARK_INK: Int = Color.parseColor("#1C1B1F")
+
+        /** the veil of the "Darkness" setting at 100: about 85% */
+        private const val VEIL_MAX_ALPHA = 217
+
+        /** from this darkness the text over the glass is white */
+        const val WHITE_INK_FROM = 35
+
         /** strength (0..255) of the dark veil over a bright page */
         private const val LIGHT_VEIL_ALPHA = 16
         /** same threshold the artist / album pages use to pick black or white text */

@@ -213,6 +213,7 @@ object ThemedFastScroller {
             color = ColorUtils.setAlphaComponent(bodyColor, 215)
         }
         private val filmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -300,6 +301,12 @@ object ThemedFastScroller {
             } else {
                 canvas.drawPath(bodyPath, bodyPaint)
             }
+            // the "Darkness" setting, as on every other piece of glass
+            val darkness = PreferenceUtil.glassDarkness.coerceIn(0, 100)
+            if (darkness > 0) {
+                veilPaint.color = Color.argb((darkness / 100f * 217).toInt(), 0x1C, 0x1C, 0x1E)
+                canvas.drawPath(bodyPath, veilPaint)
+            }
             canvas.drawPath(bodyPath, sheenPaint)
             canvas.restore()
 
@@ -323,6 +330,7 @@ object ThemedFastScroller {
             val right = bounds.right.toFloat()
             val centerX = left + (right - left) * 0.68f
             val centerY = (top + bottom) / 2f
+            arrowPaint.color = if (darkness >= 35) Color.WHITE else arrowColor
             val halfWidth = 5.5f * density
             val arrowHeight = 5.5f * density
             val halfGap = 3.5f * density

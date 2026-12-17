@@ -387,6 +387,7 @@ abstract class AbsSlidingMusicPanelActivity : AbsMusicServiceActivity(),
             PreferenceUtil.GLASS_ENABLED, PreferenceUtil.GLASS_MATERIAL,
             PreferenceUtil.GLASS_COLOUR, PreferenceUtil.GLASS_FROST,
             PreferenceUtil.GLASS_FILM, PreferenceUtil.GLASS_TINT, PreferenceUtil.GLASS_COMPACT,
+            PreferenceUtil.GLASS_DARKNESS,
             -> {
                 applyGlass()
             }
