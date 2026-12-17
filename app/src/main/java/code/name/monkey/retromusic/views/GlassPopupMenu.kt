@@ -104,6 +104,11 @@ private class GlassMenuWindow(
 
     private fun dp(value: Int) = (value * density).toInt()
 
+    private companion object {
+        /** #1C1C1E at about 72%: the page shows through as frost, but never as a bright patch. */
+        val CHARCOAL: Int = Color.argb(184, 0x1C, 0x1C, 0x1E)
+    }
+
     private fun findActivity(): Activity? {
         var c: Context? = context
         while (c != null) {
@@ -120,6 +125,7 @@ private class GlassMenuWindow(
         if (!anchor.isAttachedToWindow || rootMenu.size() == 0) return false
 
         layer = GlassHelper.createPopupLayer(context, decor, 24)
+        makeCharcoal(layer)
         column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(10), 0, dp(10))
@@ -225,6 +231,22 @@ private class GlassMenuWindow(
             if (anchor.isAttachedToWindow) reveal() else onDismiss?.invoke()
         }
         return true
+    }
+
+    /**
+     * A charcoal slab over the blurred page, with white text, whatever is behind it. The glass
+     * used to take its tone from the page, so over something bright its white text and light
+     * glass blended together. A dark slab stays readable on any page (like BitChord's menu).
+     */
+    private fun makeCharcoal(layer: GlassLayer) {
+        layer.followsPage = false
+        layer.pageColor = Color.BLACK // dark tone: white ink, dark rim
+        if (layer.live) {
+            layer.filmColor = CHARCOAL
+        } else {
+            // no live blur (Fastest, or below Android 12): a flat slab
+            layer.setBackgroundColor(CHARCOAL)
+        }
     }
 
     private fun inkColor(): Int =
