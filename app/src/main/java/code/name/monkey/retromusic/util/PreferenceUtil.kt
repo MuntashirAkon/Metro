@@ -16,6 +16,7 @@ import code.name.monkey.retromusic.fragments.NowPlayingScreen
 import code.name.monkey.retromusic.fragments.folder.FoldersFragment
 import code.name.monkey.retromusic.helper.SortOrder.*
 import code.name.monkey.retromusic.model.CategoryInfo
+import code.name.monkey.retromusic.service.automix.AutoMixMode
 import code.name.monkey.retromusic.transform.*
 import code.name.monkey.retromusic.util.theme.ThemeMode
 import code.name.monkey.retromusic.views.TopAppBarLayout
@@ -700,6 +701,12 @@ object PreferenceUtil {
             .getInt(CROSS_FADE_DURATION, 0)
 
     val isCrossfadeEnabled get() = crossFadeDuration > 0
+
+    val autoMixMode
+        get() = AutoMixMode.from(sharedPreferences.getString(AUTO_MIX, AutoMixMode.OFF.value))
+
+    /** Whether playback needs the player that can overlap two songs. */
+    val needsCrossFadePlayer get() = crossFadeDuration > 0 || autoMixMode != AutoMixMode.OFF
 
     val materialYou
         get() = sharedPreferences.getBoolean(MATERIAL_YOU, VersionUtils.hasS())

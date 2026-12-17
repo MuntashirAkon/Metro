@@ -351,7 +351,7 @@
     <string name="pref_summary_colored_app">The background and control button colors change according to the album art from the now playing screen</string>
     <string name="pref_summary_colored_app_shortcuts">Colors the app shortcuts in the accent color. Every time you change the color please toggle this to take effect</string>
     <string name="pref_summary_colored_notification">"Colors the notification in the album cover\u2019s vibrant color"</string>
-    <string name="pref_summary_cross_fade">Duration to crossfade between songs</string>
+    <string name="pref_summary_cross_fade">Duration to crossfade between songs. Auto Mix picks its own when on</string>
     <string name="pref_summary_desaturated_color">As per Material Design guide lines in dark mode colors should be desaturated</string>
     <string name="pref_summary_expand_now_playing_panel">Clicking on the notification will show now playing screen instead of the home screen</string>
     <string name="pref_summary_extra_controls">Add extra controls for mini player</string>
@@ -588,6 +588,23 @@
     <string-array name="pref_karaoke_model_values" translatable="false">
         <item>light</item>
         <item>quality</item>
+    </string-array>
+    <string name="pref_title_auto_mix">Auto Mix</string>
+    <string name="pref_auto_mix_off">Off</string>
+    <string name="pref_auto_mix_auto">Automatic (picks for each pair of songs)</string>
+    <string name="pref_auto_mix_blend">Smooth blend</string>
+    <string name="pref_auto_mix_bass_swap">DJ bass swap</string>
+    <string-array name="pref_auto_mix_titles">
+        <item>@string/pref_auto_mix_off</item>
+        <item>@string/pref_auto_mix_auto</item>
+        <item>@string/pref_auto_mix_blend</item>
+        <item>@string/pref_auto_mix_bass_swap</item>
+    </string-array>
+    <string-array name="pref_auto_mix_values" translatable="false">
+        <item>off</item>
+        <item>auto</item>
+        <item>blend</item>
+        <item>bass_swap</item>
     </string-array>
     <string name="pref_title_karaoke_sync">Karaoke lyrics timing (ms)</string>
     <string name="pref_summary_karaoke_sync">Lyrics late: raise it. Lyrics early: lower it. Only for karaoke playback.</string>

@@ -642,11 +642,11 @@ class MusicService : MediaBrowserServiceCompat(),
                 playbackManager.setPlaybackSpeedPitch(playbackSpeed, playbackPitch)
             }
 
-            CROSS_FADE_DURATION -> {
+            CROSS_FADE_DURATION, AUTO_MIX -> {
                 val progress = songProgressMillis
                 val wasPlaying = isPlaying
 
-                if (playbackManager.maybeSwitchToCrossFade(crossFadeDuration)) {
+                if (playbackManager.maybeSwitchToCrossFade(PreferenceUtil.needsCrossFadePlayer)) {
                     restorePlaybackState(wasPlaying, progress)
                 } else {
                     playbackManager.setCrossFadeDuration(crossFadeDuration)

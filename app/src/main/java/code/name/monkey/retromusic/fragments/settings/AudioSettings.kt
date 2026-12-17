@@ -25,6 +25,7 @@ import android.os.Bundle
 import androidx.core.app.ActivityCompat
 import androidx.preference.Preference
 import code.name.monkey.appthemehelper.util.VersionUtils
+import code.name.monkey.retromusic.AUTO_MIX
 import code.name.monkey.retromusic.BLUETOOTH_PLAYBACK
 import code.name.monkey.retromusic.EQUALIZER
 import code.name.monkey.retromusic.R
@@ -43,6 +44,12 @@ class AudioSettings : AbsSettingsFragment() {
             eqPreference?.summary = resources.getString(R.string.no_equalizer)
         } else {
             eqPreference?.isEnabled = true
+        }
+        val autoMix: Preference? = findPreference(AUTO_MIX)
+        setSummary(autoMix)
+        autoMix?.setOnPreferenceChangeListener { preference, newValue ->
+            setSummary(preference, newValue)
+            true
         }
         val karaokeModel: Preference? = findPreference(KaraokeModel.PREFERENCE)
         setSummary(karaokeModel)

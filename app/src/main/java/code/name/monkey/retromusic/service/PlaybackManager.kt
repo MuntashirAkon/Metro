@@ -102,20 +102,20 @@ class PlaybackManager(val context: Context) {
     }
 
     /**
-     * @param crossFadeDuration CrossFade duration
+     * @param needsCrossFade Whether Crossfade or Auto Mix is on
      * @return Whether switched playback
      */
-    fun maybeSwitchToCrossFade(crossFadeDuration: Int): Boolean {
-        /* Switch to MultiPlayer if CrossFade duration is 0 and
+    fun maybeSwitchToCrossFade(needsCrossFade: Boolean): Boolean {
+        /* Switch to MultiPlayer if nothing overlaps songs and
                 Playback is not an instance of MultiPlayer */
-        if (engine !is MultiPlayer && crossFadeDuration == 0) {
+        if (engine !is MultiPlayer && !needsCrossFade) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
             playback = KaraokePlayback(context, MultiPlayer(context))
             return true
-        } else if (engine !is CrossFadePlayer && crossFadeDuration > 0) {
+        } else if (engine !is CrossFadePlayer && needsCrossFade) {
             if (playback != null) {
                 playback?.release()
             }
@@ -168,11 +168,11 @@ class PlaybackManager(val context: Context) {
     }
 
     private fun createLocalPlayback(): Playback {
-        // Set MultiPlayer when crossfade duration is 0 i.e. off
-        val engine = if (PreferenceUtil.crossFadeDuration == 0) {
-            MultiPlayer(context)
-        } else {
+        // Set MultiPlayer when Crossfade and Auto Mix are both off
+        val engine = if (PreferenceUtil.needsCrossFadePlayer) {
             CrossFadePlayer(context)
+        } else {
+            MultiPlayer(context)
         }
         return KaraokePlayback(context, engine)
     }
