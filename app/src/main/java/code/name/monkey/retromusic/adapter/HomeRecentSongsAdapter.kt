@@ -38,6 +38,11 @@ class HomeRecentSongsAdapter(
         view.findViewById<View>(R.id.imageTextContainer)?.let {
             (it.layoutParams as ViewGroup.MarginLayoutParams).marginStart = 0
         }
+        // the text runs up to the menu button instead of stopping 16dp before it
+        val endGap = (2 * view.resources.displayMetrics.density).toInt()
+        for (text in listOf(holder.title, holder.text)) {
+            text?.setPaddingRelative(text.paddingStart, text.paddingTop, endGap, text.paddingBottom)
+        }
         holder.title?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         holder.text?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         return holder

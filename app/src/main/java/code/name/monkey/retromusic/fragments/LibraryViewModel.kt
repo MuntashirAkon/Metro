@@ -63,15 +63,18 @@ class LibraryViewModel(
         loadLibraryContent()
     }
 
+    // Everything loads side by side instead of one after the other: the pinned row and the
+    // Playlists page used to wait for all the lists before them (playlists were last).
+    // The three they need start first.
     private fun loadLibraryContent() = viewModelScope.launch(IO) {
-        fetchHomeSections()
-        fetchRecentlyAdded()
-        fetchSuggestions()
-        fetchSongs()
-        fetchAlbums()
-        fetchArtists()
-        fetchGenres()
-        fetchPlaylists()
+        launch { fetchPlaylists() }
+        launch { fetchAlbums() }
+        launch { fetchArtists() }
+        launch { fetchHomeSections() }
+        launch { fetchRecentlyAdded() }
+        launch { fetchSongs() }
+        launch { fetchSuggestions() }
+        launch { fetchGenres() }
     }
 
     fun getSearchResult(): LiveData<List<Any>> = searchResults
