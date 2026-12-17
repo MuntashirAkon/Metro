@@ -556,7 +556,21 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
     override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
         // الصفحة بتتقفل (رجوع): الستاتس بار يرجع لوضعه الأصلي فورًا مع بداية أنيميشن الخروج،
         // مش بعد ما ينتهي. لو رايحين لصفحة تفاصيل تانية، releaseStatusBar() بتسيبه لها.
-        if (!enter && isPoppingOut()) releaseStatusBar()
+        if (!enter && isPoppingOut()) {
+            releaseStatusBar()
+            // نفس صفحة الألبوم: أنيميشن الرجوع بنفرضه إحنا بدل ما نعتمد على
+            // popExitAnim بتاع الـ NavOptions اللي فتحت الصفحة (بعض مسارات الفتح
+            // مبتحطهاش، فالرجوع كان بيبان من غير حركة).
+            val dest = runCatching { findNavController().currentDestination?.id }.getOrNull()
+            val toDetail = dest == R.id.albumDetailsFragment ||
+                dest == R.id.playlistDetailsFragment ||
+                dest == R.id.artistDetailsFragment ||
+                dest == R.id.albumArtistDetailsFragment ||
+                dest == R.id.artistAllSongsFragment ||
+                dest == R.id.multiArtistDetailsFragment
+            val exitAnim = if (toDetail) R.anim.nav_detail_out_right else R.anim.nav_slide_out_right
+            return runCatching { AnimationUtils.loadAnimation(requireContext(), exitAnim) }.getOrNull()
+        }
         val anim = super.onCreateAnimation(transit, enter, nextAnim)
             ?: if (enter && nextAnim != 0 &&
                 runCatching { resources.getResourceTypeName(nextAnim) == "anim" }.getOrDefault(false)
