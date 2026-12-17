@@ -50,12 +50,25 @@ data class MixPlan(
     /** Position the incoming song starts from. */
     val cueMs: Long,
     val bassSwap: Boolean,
+    /** The outgoing song is dying down by itself, so it is not turned down as well. */
+    val holdOutgoing: Boolean = false,
 )
 
 object AutoMixPlanner {
 
-    private const val MIN_FADE_MS = 4_000L
-    private const val MAX_FADE_MS = 10_000L
+    /** For a song that stops while still loud: short, so its last words are not buried. */
+    private const val ABRUPT_FADE_MS = 2_000L
+    private const val MIN_FADE_MS = 2_000L
+    private const val MAX_FADE_MS = 8_000L
+
+    /** Blend and bass swap were picked to be heard, so they overlap at least this long. */
+    private const val MIN_CHOSEN_FADE_MS = 5_000L
+
+    /** An ending shorter than this is an abrupt one. */
+    private const val ABRUPT_OUTRO_MS = 1_500L
+
+    /** An ending at least this long is a song fading out on its own. */
+    private const val FADE_OUT_MS = 3_000L
 
     /** For two songs that follow each other on an album: no audible mix. */
     private const val GAPLESS_FADE_MS = 300L
@@ -69,8 +82,8 @@ object AutoMixPlanner {
     /** The outro is where the song stays under this share of its usual level. */
     private const val OUTRO_RATIO = 0.55f
 
-    /** Bass counts as present when it is at least this share of the whole. */
-    private const val BASS_RATIO = 0.3f
+    /** Under this share of its usual level (about -22 dB) an ending is as good as over. */
+    private const val FADED_AWAY_RATIO = 0.08f
 
     /**
      * @param outgoing null if the song could not be analyzed
@@ -89,7 +102,7 @@ object AutoMixPlanner {
         if (incoming != null && incoming.durationMs < MIN_DURATION_MS) return null
 
         // Where the sound really ends and starts, without the silence around it.
-        val endMs = outgoing?.tail?.let(::soundEndMs)?.coerceAtMost(outgoingDurationMs)
+        val endMs = outgoing?.tail?.let(::musicEndMs)?.coerceAtMost(outgoingDurationMs)
             ?: outgoingDurationMs
         val cueMs = incoming?.head?.let(::soundStartMs) ?: 0L
 
@@ -97,25 +110,27 @@ object AutoMixPlanner {
             return MixPlan((endMs - GAPLESS_FADE_MS).coerceAtLeast(0), GAPLESS_FADE_MS, cueMs, false)
         }
 
-        val outroMs = outgoing?.tail?.let { outroLengthMs(it, endMs) } ?: 6_000L
-        val fadeMs = outroMs.coerceIn(MIN_FADE_MS, MAX_FADE_MS)
-        val startMs = (endMs - fadeMs).coerceAtLeast(0)
-
-        val bassSwap = when (mode) {
-            AutoMixMode.BASS_SWAP -> true
-            AutoMixMode.AUTO ->
-                outgoing != null && incoming != null &&
-                    hasBass(outgoing.tail, startMs, endMs) &&
-                    hasBass(incoming.head, cueMs, cueMs + fadeMs)
-            else -> false
+        // Without an analysis of the ending, keep it short rather than guess.
+        val outroMs = outgoing?.tail?.let { outroLengthMs(it, endMs) }
+        var fadeMs = when {
+            outroMs == null || outroMs < ABRUPT_OUTRO_MS -> ABRUPT_FADE_MS
+            else -> outroMs.coerceIn(MIN_FADE_MS, MAX_FADE_MS)
         }
-        return MixPlan(startMs, fadeMs, cueMs, bassSwap)
+        if (mode != AutoMixMode.AUTO) fadeMs = fadeMs.coerceAtLeast(MIN_CHOSEN_FADE_MS)
+        val startMs = (endMs - fadeMs).coerceAtLeast(0)
+        val holdOutgoing = outroMs != null && outroMs >= FADE_OUT_MS
+
+        // Cutting the bass with the phone's equalizer is clearly audible, so only on request.
+        return MixPlan(startMs, fadeMs, cueMs, mode == AutoMixMode.BASS_SWAP, holdOutgoing)
     }
 
     /** Volume of the two songs at [progress] (0..1): constant power, no dip in the middle. */
-    fun gains(progress: Float): Pair<Float, Float> {
-        val angle = progress.coerceIn(0f, 1f) * (Math.PI / 2)
-        return Math.cos(angle).toFloat() to Math.sin(angle).toFloat()
+    fun gains(progress: Float, holdOutgoing: Boolean = false): Pair<Float, Float> {
+        val p = progress.coerceIn(0f, 1f)
+        // A held song stays up and is only let go over the last part.
+        val outProgress = if (holdOutgoing) ((p - 0.7f) / 0.3f).coerceIn(0f, 1f) else p
+        return Math.cos(outProgress * (Math.PI / 2)).toFloat() to
+                Math.sin(p * (Math.PI / 2)).toFloat()
     }
 
     /**
@@ -131,8 +146,12 @@ object AutoMixPlanner {
     private fun silenceThreshold(window: LevelWindow) =
         (window.rms.maxOrNull() ?: 0f) * SILENCE_RATIO
 
-    private fun soundEndMs(window: LevelWindow): Long? {
-        val threshold = silenceThreshold(window)
+    /** Where the music is over, leaving out silence and the last faint part of a fade out. */
+    private fun musicEndMs(window: LevelWindow): Long? {
+        val silence = silenceThreshold(window)
+        val heard = window.rms.filter { it > silence }.sorted()
+        if (heard.isEmpty()) return null
+        val threshold = maxOf(silence, heard[heard.size * 3 / 4] * FADED_AWAY_RATIO)
         val last = window.rms.indexOfLast { it > threshold }
         return if (last < 0) null else window.startMs + (last + 1) * LevelWindow.FRAME_MS
     }
@@ -160,17 +179,5 @@ object AutoMixPlanner {
             loudEnd--
         }
         return (end - loudEnd) * LevelWindow.FRAME_MS
-    }
-
-    private fun hasBass(window: LevelWindow, fromMs: Long, toMs: Long): Boolean {
-        val from = ((fromMs - window.startMs) / LevelWindow.FRAME_MS).toInt().coerceIn(0, window.rms.size)
-        val to = ((toMs - window.startMs) / LevelWindow.FRAME_MS).toInt().coerceIn(from, window.rms.size)
-        var whole = 0f
-        var bass = 0f
-        for (i in from until to) {
-            whole += window.rms[i]
-            bass += window.bass[i]
-        }
-        return whole > 0f && bass / whole >= BASS_RATIO
     }
 }

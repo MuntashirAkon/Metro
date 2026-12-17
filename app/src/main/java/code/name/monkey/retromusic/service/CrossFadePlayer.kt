@@ -439,7 +439,7 @@ class CrossFadePlayer(context: Context) : LocalPlayback(context) {
             endTransition()
             return
         }
-        val (out, into) = AutoMixPlanner.gains(progress)
+        val (out, into) = AutoMixPlanner.gains(progress, armed.holdOutgoing)
         getNextPlayer()?.setVolume(out, out)
         getCurrentPlayer()?.setVolume(into, into)
         val (outBass, inBass) = AutoMixPlanner.bassLevels(progress)
