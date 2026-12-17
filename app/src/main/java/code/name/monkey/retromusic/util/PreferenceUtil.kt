@@ -771,6 +771,7 @@ object PreferenceUtil {
     const val GLASS_FILM = "glass_film"
     const val GLASS_TINT = "glass_tint"
     const val GLASS_COMPACT = "glass_compact"
+    const val GLASS_MENU_DARKNESS = "glass_menu_darkness"
 
     var glassEnabled: Boolean
         get() = sharedPreferences.getBoolean(GLASS_ENABLED, false)
@@ -791,6 +792,10 @@ object PreferenceUtil {
     // 0..100
     val glassFilm: Int
         get() = sharedPreferences.getInt(GLASS_FILM, 50)
+
+    // 0..100: how dark the glass of popup menus is. 0 = as before (follows the page behind)
+    val glassMenuDarkness: Int
+        get() = sharedPreferences.getInt(GLASS_MENU_DARKNESS, 0)
 
     // shrink the bar into a round home button while scrolling down
     val glassCompact: Boolean

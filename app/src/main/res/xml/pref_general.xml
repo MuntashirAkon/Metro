@@ -141,6 +141,16 @@
             app:min="0"
             app:showSeekBarValue="true" />
 
+        <androidx.preference.SeekBarPreference
+            android:defaultValue="0"
+            android:dependency="glass_enabled"
+            android:key="glass_menu_darkness"
+            android:max="100"
+            android:summary="@string/metro_glass_menu_darkness_summary"
+            android:title="@string/metro_glass_menu_darkness"
+            app:min="0"
+            app:showSeekBarValue="true" />
+
         <code.name.monkey.appthemehelper.common.prefs.supportv7.ATEListPreference
             android:defaultValue="none"
             android:dependency="glass_enabled"

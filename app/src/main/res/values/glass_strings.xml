@@ -10,6 +10,8 @@
     <string name="metro_glass_frost">Frost (dp)</string>
     <string name="metro_glass_film">Film</string>
     <string name="metro_glass_tint">Tint</string>
+    <string name="metro_glass_menu_darkness">Menu darkness</string>
+    <string name="metro_glass_menu_darkness_summary">How dark the glass of popup menus is. 0 follows the page behind it; from 35 the text turns white</string>
 
     <string-array name="metro_glass_material_titles">
         <item>Fastest</item>
