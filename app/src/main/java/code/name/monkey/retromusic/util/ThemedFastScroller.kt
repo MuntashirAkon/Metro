@@ -189,7 +189,7 @@ object ThemedFastScroller {
         private val backdrop: ViewGroup,
         private val themeBackground: Int,
         bodyColor: Int,
-        arrowColor: Int
+        private val arrowColor: Int
     ) : Drawable() {
 
         private val density = context.resources.displayMetrics.density
