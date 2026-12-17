@@ -347,6 +347,14 @@ abstract class AbsSlidingMusicPanelActivity : AbsMusicServiceActivity(),
         // Back must collapse the player whenever it is open: the callback's state is only
         // updated by sheet callbacks, which may not have run for a state that was restored
         onBackPressedCallback.isEnabled = bottomSheetBehavior.state == STATE_EXPANDED
+        if (bottomSheetBehavior.state == STATE_EXPANDED) {
+            // When the app comes back, the page's navigation registers its back handler again,
+            // after ours, and is asked first: back then popped the page under the open player
+            // (and showed the tab bar over it). Register again to be asked first.
+            onBackPressedCallback.remove()
+            onBackPressedDispatcher.addCallback(onBackPressedCallback)
+            onBackPressedCallback.isEnabled = true
+        }
         when (bottomSheetBehavior.state) {
             STATE_EXPANDED -> setMiniPlayerAlphaProgress(1f)
             // Everything the sheet drives is written again for the closed state: the pill, its
