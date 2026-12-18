@@ -14,12 +14,19 @@
  */
 package code.name.monkey.retromusic.fragments.artists
 
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.*
+import android.view.animation.Animation
+import android.view.animation.AnimationUtils
 import androidx.core.os.bundleOf
-import androidx.navigation.fragment.FragmentNavigatorExtras
+import androidx.core.view.updatePadding
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import code.name.monkey.retromusic.EXTRA_ARTIST_ID
 import code.name.monkey.retromusic.EXTRA_ARTIST_NAME
 import code.name.monkey.retromusic.R
@@ -31,19 +38,109 @@ import code.name.monkey.retromusic.helper.MusicPlayerRemote
 import code.name.monkey.retromusic.helper.SortOrder.ArtistSortOrder
 import code.name.monkey.retromusic.interfaces.IAlbumArtistClickListener
 import code.name.monkey.retromusic.interfaces.IArtistClickListener
+import code.name.monkey.retromusic.interfaces.IMultiArtistClickListener
+import code.name.monkey.retromusic.model.Artist
 import code.name.monkey.retromusic.service.MusicService
 import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.RetroUtil
+import com.google.android.material.card.MaterialCardView
 
 class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, GridLayoutManager>(),
-    IArtistClickListener, IAlbumArtistClickListener {
+    IArtistClickListener, IAlbumArtistClickListener, IMultiArtistClickListener {
+
+    // بتتحط true قبل ما نفتح صفحة تفاصيل فنان (أي مسار من التلاتة). السبب:
+    // onResume() كان بينده libraryViewModel.forceReload() في كل مرة الصفحة
+    // بترجع تتفعّل - حتى لو كنا راجعين من صفحة فنان فتحناها إحنا بنفسنا،
+    // واللي مفيش سبب يخلي بيانات الفنانين تتغير بسببها. إعادة التحميل دي
+    // كانت بتحصل في نفس لحظة أنيميشن الرجوع (نص التاني تقريبًا) فبتاكل من
+    // وقت الـ Main Thread وتسبب تقطيع محسوس، وبتبان كإن القائمة "بتتمسح
+    // وتترجع من الأول". لما الفلاج ده true، بنتخطى الـ reload مرة واحدة بس.
+    //
+    // متخزنة في companion object مش property عادية - زي نفس الباترن
+    // المستخدم في AbsArtistDetailsFragment (lastVisitedArtistId وغيرها) -
+    // عشان لو الـ Navigation Component بيعمل تدمير كامل للـ Fragment
+    // instance (مش بس الـ view) وقت الانتقال ويعيد بناء نسخة جديدة تمامًا
+    // وقت الرجوع، الفلاج يفضل باقي وميترجعش false تلقائيًا.
+    private var suppressNextReload: Boolean
+        get() = pendingSuppressNextReload
+        set(value) { pendingSuppressNextReload = value }
+
+    // true من ساعة ما بنفتح صفحة تفاصيل فنان لحد ما نرجع لهنا. بنستعمله عشان نفرّق بين
+    // "رجوع من تفاصيل الفنان" (لازم انيميشن الرجوع) وبين فتح صفحة الفنانين عادي (بتاخد
+    // انيميشن الفتح الأساسي بتاعها من غير ما نلمسه) - نفس باترن AlbumsFragment.
+    private var openedArtistDetails = false
+
+    // بصمة القايمة اللي اتعرضت فعلًا في الـ adapter الحالي. الـ adapter بيتبني من جديد مع كل
+    // onViewCreated، فبتتصفّر هناك. لو نفس القايمة جت تاني (بعد forceReload مثلًا) منعيدش ربط
+    // كل الصفوف وتحميل كل الصور - ده اللي كان بيبان كإن الصفحة "بتعمل ريفرش فجأة" - نفس باترن AlbumsFragment.
+    private var appliedArtistsSignature: Int? = null
+
+    private fun artistsSignature(artists: List<Artist>): Int =
+        artists.fold(artists.size) { acc, a ->
+            31 * (31 * (31 * acc + a.id.hashCode()) + a.songs.size) + a.name.hashCode()
+        }
+
+    // الأنيميشن بيتحدد هنا بشكل صريح لكل حالة، فمبيحصلش تعارض مع أي أنيميشن أساسي للصفحة
+    override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
+        if (openedArtistDetails) {
+            if (enter) {
+                // رجعنا من تفاصيل الفنان: انيميشن الرجوع
+                openedArtistDetails = false
+                return AnimationUtils.loadAnimation(requireContext(), R.anim.nav_slide_in_left)
+            } else {
+                // بنفتح تفاصيل الفنان: الصفحة دي بتطلع لليسار
+                return AnimationUtils.loadAnimation(requireContext(), R.anim.nav_slide_out_left)
+            }
+        }
+        return super.onCreateAnimation(transit, enter, nextAnim)
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        // الـ base fragment بيحط transition (Fade Through) على الصفحة في كل مرة الـ view بيتبني من جديد،
+        // وده بيتنفذ بدل أنيميشن الرجوع. فلو راجعين من تفاصيل فنان بنشيله هنا، بعد ما الـ base يحطه.
+        // فتح الصفحة عادي بيفضل بالأنيميشن الأساسي لأن الشرط ده مش بيتحقق وقتها.
+        if (openedArtistDetails) {
+            reenterTransition = null
+        }
+
+        applyCircleGridPadding(itemLayoutRes())
+        disableItemRipple()
+
+        appliedArtistsSignature = null
         libraryViewModel.getArtists().observe(viewLifecycleOwner) {
-            if (it.isNotEmpty())
-                adapter?.swapDataSet(it)
-            else
-                adapter?.swapDataSet(listOf())
+            val signature = artistsSignature(it)
+            if (signature == appliedArtistsSignature) return@observe
+            appliedArtistsSignature = signature
+            adapter?.swapDataSet(it)
+        }
+    }
+
+    // شيل الهالة (الـ ripple) اللي بتظهر لما تدوس على أي عنصر. بنصفّر لون أي RippleDrawable
+    // (foreground أو background) على العنصر وكل اللي جواه - mutate() الأول عشان الـ drawable
+    // بتاع الـ layout مشترك مع باقي الصفحات ومنأثرش عليهم. لون الـ ripple بس هو اللي بيتصفّر،
+    // فحالة التحديد المتعدد (activated) وباقي الـ layers بتفضل زي ما هي.
+    private fun disableItemRipple() {
+        val rv = recyclerView
+        rv.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(view: View) = stripRipple(view)
+            override fun onChildViewDetachedFromWindow(view: View) {}
+        })
+        for (i in 0 until rv.childCount) stripRipple(rv.getChildAt(i))
+    }
+
+    private fun stripRipple(view: View) {
+        val transparent = ColorStateList.valueOf(Color.TRANSPARENT)
+        (view as? MaterialCardView)?.rippleColor = transparent
+        (view.foreground as? RippleDrawable)?.let {
+            (it.mutate() as RippleDrawable).setColor(transparent)
+        }
+        (view.background as? RippleDrawable)?.let {
+            (it.mutate() as RippleDrawable).setColor(transparent)
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) stripRipple(view.getChildAt(i))
         }
     }
 
@@ -82,6 +179,7 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
             dataSet,
             itemLayoutRes(),
             this,
+            this,
             this
         )
     }
@@ -119,37 +217,118 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
         return PreferenceUtil.artistGridStyle.layoutResId
     }
 
+    // الـ Grid الدايري (item_grid_circle) في تطبيق Oto Music (المرجع) ليه
+    // padding جانبي 8dp حوالين الشبكة كلها، وده اللي بيخلي الأعمدة أقرب لبعض
+    // من غير ما الدواير نفسها تكبر. بنطبقه هنا على الـ RecyclerView بس لما
+    // يكون الستايل ده هو المختار (باقي الستايلات مابتتأثرش).
+    private fun applyCircleGridPadding(layoutRes: Int) {
+        if (view == null) return
+        val sidePadding = if (layoutRes == R.layout.item_grid_circle) {
+            (8 * resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+        recyclerView.clipToPadding = false
+        recyclerView.updatePadding(left = sidePadding, right = sidePadding)
+    }
+
     override fun saveLayoutRes(layoutRes: Int) {
+        applyCircleGridPadding(layoutRes)
         PreferenceUtil.artistGridStyle = GridStyle.values().first { gridStyle ->
             gridStyle.layoutResId == layoutRes
         }
     }
 
     companion object {
+        private var pendingSuppressNextReload: Boolean = false
 
         fun newInstance(): ArtistsFragment {
             return ArtistsFragment()
         }
     }
 
+    // الفنان اللي المستخدم داس عليه متحمّل بالكامل أصلاً في قايمة الفنانين،
+    // فبنسلّمه لكاش صفحة التفاصيل قبل الـ navigate عشان الصفحة تفتح ببياناتها
+    // جاهزة من أول فريم بدل ما تستنى استعلام MediaStore. لو لقت الصفحة إن
+    // فيه اختلاف بعد كده بتتحدث لوحدها.
+    private fun seedDetailsCache(key: String, matcher: (Artist) -> Boolean) {
+        val artist = libraryViewModel.getArtists().value?.firstOrNull(matcher) ?: return
+        ArtistDetailsCache.put(key, artist)
+    }
+
     override fun onArtist(artistId: Long, view: View) {
+        seedDetailsCache(ArtistDetailsCache.keyForId(artistId)) { it.id == artistId }
+        // لازم نلغي أي Transition-Framework transition افتراضية هنا قبل
+        // الـ navigate()، وإلا هتتعارض مع الـ View Animation بتاعة NavOptions
+        // وتمنعها تبان خالص - نفس الباترن المستخدم في AbsArtistDetailsFragment
+        // قبل ما ينادي على artistAllSongsFragment.
+        openedArtistDetails = true
+        suppressNextReload = true
+
+        // نفس الـ anim resources بتاعة صفحة "See All Songs" - أنيميشن سلايد
+        // بسيط بدل الـ Container Transform (shared element) القديم.
+        val navOptions = NavOptions.Builder()
+            .setEnterAnim(R.anim.nav_slide_in_right)
+            .setExitAnim(R.anim.nav_slide_out_left)
+            .setPopEnterAnim(R.anim.nav_slide_in_left)
+            .setPopExitAnim(R.anim.nav_slide_out_right)
+            .build()
+
         findNavController().navigate(
             R.id.artistDetailsFragment,
             bundleOf(EXTRA_ARTIST_ID to artistId),
-            null,
-            FragmentNavigatorExtras(view to artistId.toString())
+            navOptions
         )
-        reenterTransition = null
     }
 
     override fun onAlbumArtist(artistName: String, view: View) {
+        seedDetailsCache(ArtistDetailsCache.keyForAlbumArtist(artistName)) {
+            it.name.equals(artistName, ignoreCase = true)
+        }
+        // كانت مستخدمة FragmentNavigatorExtras/shared element من غير ما يكون
+        // فيه sharedElementEnterTransition متظبطة في أي حتة (لا هنا ولا في
+        // AlbumArtistDetailsFragment) - يعني الانتقال ده معندوش أنيميشن
+        // خالص أصلاً. بنستخدم نفس الباترن بتاع onArtist() بدل كده، لأن
+        // الوجهة (AlbumArtistDetailsFragment) بترث من AbsArtistDetailsFragment
+        // اللي already متظبطة بالكامل للأنيميشن ده (postponeEnterTransition
+        // وغيرها).
+        openedArtistDetails = true
+        suppressNextReload = true
+
+        val navOptions = NavOptions.Builder()
+            .setEnterAnim(R.anim.nav_slide_in_right)
+            .setExitAnim(R.anim.nav_slide_out_left)
+            .setPopEnterAnim(R.anim.nav_slide_in_left)
+            .setPopExitAnim(R.anim.nav_slide_out_right)
+            .build()
+
         findNavController().navigate(
             R.id.albumArtistDetailsFragment,
             bundleOf(EXTRA_ARTIST_NAME to artistName),
-            null,
-            FragmentNavigatorExtras(view to artistName)
+            navOptions
         )
-        reenterTransition = null
+    }
+
+    override fun onMultiArtist(artistName: String, view: View) {
+        seedDetailsCache(ArtistDetailsCache.keyForMultiArtist(artistName)) {
+            it.name.equals(artistName, ignoreCase = true)
+        }
+        // نفس السبب بالظبط بتاع onAlbumArtist() فوق.
+        openedArtistDetails = true
+        suppressNextReload = true
+
+        val navOptions = NavOptions.Builder()
+            .setEnterAnim(R.anim.nav_slide_in_right)
+            .setExitAnim(R.anim.nav_slide_out_left)
+            .setPopEnterAnim(R.anim.nav_slide_in_left)
+            .setPopExitAnim(R.anim.nav_slide_out_right)
+            .build()
+
+        findNavController().navigate(
+            R.id.multiArtistDetailsFragment,
+            bundleOf(EXTRA_ARTIST_NAME to artistName),
+            navOptions
+        )
     }
 
     override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {
@@ -163,12 +342,20 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
         setupLayoutMenu(layoutItem.subMenu!!)
         setUpSortOrderMenu(menu.findItem(R.id.action_sort_order).subMenu!!)
         setupAlbumArtistMenu(menu)
+        setupMultiArtistMenu(menu)
     }
 
     private fun setupAlbumArtistMenu(menu: Menu) {
         menu.add(0, R.id.action_album_artist, 0, R.string.show_album_artists).apply {
             isCheckable = true
             isChecked = PreferenceUtil.albumArtistsOnly
+        }
+    }
+
+    private fun setupMultiArtistMenu(menu: Menu) {
+        menu.add(0, R.id.action_multi_artist, 0, "Split multiple artists").apply {
+            isCheckable = true
+            isChecked = PreferenceUtil.multiArtistsEnabled
         }
     }
 
@@ -189,6 +376,12 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
             1,
             R.string.sort_order_z_a
         ).isChecked = currentSortOrder.equals(ArtistSortOrder.ARTIST_Z_A)
+        sortOrderMenu.add(
+            0,
+            R.id.action_artist_sort_order_song_count,
+            2,
+            R.string.artist_sort_song_count
+        ).isChecked = currentSortOrder.equals(ArtistSortOrder.ARTIST_SONG_COUNT)
         sortOrderMenu.setGroupCheckable(0, true, true)
     }
 
@@ -256,13 +449,33 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
         if (handleAlbumArtistMenu(item)) {
             return true
         }
+        if (handleMultiArtistMenu(item)) {
+            return true
+        }
         return super.onMenuItemSelected(item)
     }
 
     private fun handleAlbumArtistMenu(item: MenuItem): Boolean {
         return if (item.itemId == R.id.action_album_artist) {
-            PreferenceUtil.albumArtistsOnly = !item.isChecked
-            item.isChecked = !item.isChecked
+            // شلنا الاستبعاد المتبادل اللي كان هنا (تفعيل ده كان بيقفل
+            // "Split multiple artists" تلقائيًا) - الخيارين المفروض يشتغلوا
+            // مع بعض: تجميع حسب الـ Album Artist، ثم تقسيم أي اسم متعدد
+            // جوه التجميع ده لو الخيار التاني مفعّل.
+            val newValue = !item.isChecked
+            PreferenceUtil.albumArtistsOnly = newValue
+            item.isChecked = newValue
+            libraryViewModel.forceReload(ReloadType.Artists)
+            true
+        } else {
+            false
+        }
+    }
+
+    private fun handleMultiArtistMenu(item: MenuItem): Boolean {
+        return if (item.itemId == R.id.action_multi_artist) {
+            val newValue = !item.isChecked
+            PreferenceUtil.multiArtistsEnabled = newValue
+            item.isChecked = newValue
             libraryViewModel.forceReload(ReloadType.Artists)
             true
         } else {
@@ -276,6 +489,7 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
         val sortOrder: String = when (item.itemId) {
             R.id.action_artist_sort_order_asc -> ArtistSortOrder.ARTIST_A_Z
             R.id.action_artist_sort_order_desc -> ArtistSortOrder.ARTIST_Z_A
+            R.id.action_artist_sort_order_song_count -> ArtistSortOrder.ARTIST_SONG_COUNT
             else -> PreferenceUtil.artistSortOrder
         }
         if (sortOrder != PreferenceUtil.artistSortOrder) {
@@ -330,6 +544,10 @@ class ArtistsFragment : AbsRecyclerViewCustomGridSizeFragment<ArtistAdapter, Gri
 
     override fun onResume() {
         super.onResume()
-        libraryViewModel.forceReload(ReloadType.Artists)
+        if (suppressNextReload) {
+            suppressNextReload = false
+        } else {
+            libraryViewModel.forceReload(ReloadType.Artists)
+        }
     }
 }

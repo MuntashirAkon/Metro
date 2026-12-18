@@ -26,6 +26,16 @@
         android:title="@string/pref_title_cross_fade"
         app:showSeekBarValue="true" />
 
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATEListPreference
+        android:defaultValue="off"
+        android:entries="@array/pref_auto_mix_titles"
+        android:entryValues="@array/pref_auto_mix_values"
+        android:key="auto_mix"
+        android:layout="@layout/list_item_view"
+        android:negativeButtonText="@null"
+        android:positiveButtonText="@null"
+        android:title="@string/pref_title_auto_mix" />
+
     <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
         android:defaultValue="false"
         android:key="gapless_playback"
@@ -53,5 +63,30 @@
         android:layout="@layout/list_item_view_switch"
         android:summary="@string/pref_summary_bluetooth_playback"
         android:title="@string/pref_title_bluetooth_playback" />
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATEListPreference
+        android:defaultValue="light"
+        android:entries="@array/pref_karaoke_model_titles"
+        android:entryValues="@array/pref_karaoke_model_values"
+        android:key="karaoke_model"
+        android:layout="@layout/list_item_view"
+        android:negativeButtonText="@null"
+        android:positiveButtonText="@null"
+        android:title="@string/pref_title_karaoke_model" />
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
+        android:defaultValue="false"
+        android:key="karaoke_live"
+        android:layout="@layout/list_item_view_switch"
+        android:summary="@string/pref_summary_karaoke_live"
+        android:title="@string/pref_title_karaoke_live" />
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATEListPreference
+        android:defaultValue="0"
+        android:entries="@array/pref_karaoke_sync_values"
+        android:entryValues="@array/pref_karaoke_sync_values"
+        android:key="karaoke_sync"
+        android:layout="@layout/list_item_view"
+        android:negativeButtonText="@null"
+        android:positiveButtonText="@null"
+        android:summary="@string/pref_summary_karaoke_sync"
+        android:title="@string/pref_title_karaoke_sync" />
 
 </androidx.preference.PreferenceScreen>

@@ -34,7 +34,8 @@ class ArtistImageLoader(
         options: Options
     ): LoadData<InputStream> {
         return LoadData(
-            ObjectKey(model.artist.name),
+            // "apple1": images saved before Apple Music became the first source are fetched again
+            ObjectKey(model.artist.name + "|apple1"),
             ArtistImageFetcher(context, model)
         )
     }

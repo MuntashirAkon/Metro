@@ -15,9 +15,13 @@
 package code.name.monkey.retromusic.activities
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.contains
 import androidx.navigation.ui.setupWithNavController
@@ -45,13 +49,32 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        // تفعيل العرض الكامل للشاشة Edge-to-Edge وإزالة الشريط الأسود
+        setupEdgeToEdge()
+
         setTaskDescriptionColorAuto()
-        hideStatusBar()
         updateTabs()
 
         setupNavigationController()
+        setupDrawerMenu()
+        // reload the library (Recently added, ...) when the device's music changes
+        addMusicServiceEventListener(libraryViewModel)
 
         WhatsNewFragment.showChangeLog(this)
+    }
+
+    /**
+     * تجعل المحتوى يمتد بالكامل خلف الـ Status Bar وتزيل أي خطوط أو أشرطة سوداء
+     */
+    private fun setupEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
     }
 
     private fun setupNavigationController() {
@@ -77,6 +100,7 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
         }
         navController.graph = navGraph
         navigationView.setupWithNavController(navController)
+        
         // Scroll Fragment to top
         navigationView.setOnItemReselectedListener {
             currentFragment(R.id.fragment_container).apply {
@@ -86,6 +110,8 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
             }
         }
         navController.addOnDestinationChangedListener { _, destination, _ ->
+            // DetailPrefetch.onDestination(...) is switched off: decoding the big header picture
+            // during the opening animation made it stutter on a modest phone.
             if (destination.id == navGraph.startDestinationId) {
                 currentFragment(R.id.fragment_container)?.enterTransition = null
             }
@@ -106,6 +132,18 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
                     animate = true
                 ) // Hide Bottom Navigation Bar
             }
+        }
+    }
+
+    private fun setupDrawerMenu() {
+        drawerNavigationView.setNavigationItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.drawer_settings -> {
+                    closeDrawer()
+                    findNavController(R.id.fragment_container).navigate(R.id.settings_fragment)
+                }
+            }
+            true
         }
     }
 

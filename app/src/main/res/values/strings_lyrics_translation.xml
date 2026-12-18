@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyrics_show_translation">Show translation</string>
+    <string name="lyrics_show_pronunciation">Show Pronunciation</string>
+    <string name="lyrics_hide_pronunciation">Hide Pronunciation</string>
+    <string name="lyrics_hide_translation">Hide Translation</string>
+    <string name="lyrics_translate">Translation</string>
+    <string name="lyrics_translation_failed">Could not translate the lyrics. Check your internet connection.</string>
+    <string name="pref_title_lyrics_translation_language">Lyrics translation language</string>
+    <string name="lyrics_translation_fallback">AI translation failed, used basic Google Translate instead.</string>
+    <string name="pref_title_lyrics_translation_key">AI translation keys</string>
+    <string name="pref_summary_lyrics_translation_key">Tap to add Gemini, Groq or OpenRouter keys.</string>
+    <string name="lyrics_keys_note">Keys are tried in order. When one reaches its limit, the next one is used. Gemini keys start with AIza, Groq with gsk_ and OpenRouter with sk-or-.</string>
+    <string name="lyrics_keys_hint">Paste a key</string>
+    <string name="lyrics_keys_add">Add key</string>
+    <string name="lyrics_keys_remove">Remove key</string>
+    <string name="lyrics_keys_exists">This key is already saved</string>
+    <string name="lyrics_translation_device_language">Device language</string>
+
+    <string-array name="pref_lyrics_translation_values" translatable="false">
+        <item>auto</item>
+        <item>ar</item>
+        <item>en</item>
+        <item>es</item>
+        <item>fr</item>
+        <item>de</item>
+        <item>it</item>
+        <item>pt</item>
+        <item>ru</item>
+        <item>tr</item>
+        <item>fa</item>
+        <item>ur</item>
+        <item>hi</item>
+        <item>bn</item>
+        <item>id</item>
+        <item>ms</item>
+        <item>zh-CN</item>
+        <item>zh-TW</item>
+        <item>ja</item>
+        <item>ko</item>
+        <item>nl</item>
+        <item>pl</item>
+        <item>uk</item>
+        <item>el</item>
+        <item>he</item>
+        <item>th</item>
+        <item>vi</item>
+        <item>sv</item>
+        <item>cs</item>
+        <item>ro</item>
+        <item>hu</item>
+    </string-array>
+
+    <string-array name="pref_lyrics_translation_entries">
+        <item>@string/lyrics_translation_device_language</item>
+        <item>العربية</item>
+        <item>English</item>
+        <item>Español</item>
+        <item>Français</item>
+        <item>Deutsch</item>
+        <item>Italiano</item>
+        <item>Português</item>
+        <item>Русский</item>
+        <item>Türkçe</item>
+        <item>فارسی</item>
+        <item>اردو</item>
+        <item>हिन्दी</item>
+        <item>বাংলা</item>
+        <item>Bahasa Indonesia</item>
+        <item>Bahasa Melayu</item>
+        <item>中文 (简体)</item>
+        <item>中文 (繁體)</item>
+        <item>日本語</item>
+        <item>한국어</item>
+        <item>Nederlands</item>
+        <item>Polski</item>
+        <item>Українська</item>
+        <item>Ελληνικά</item>
+        <item>עברית</item>
+        <item>ไทย</item>
+        <item>Tiếng Việt</item>
+        <item>Svenska</item>
+        <item>Čeština</item>
+        <item>Română</item>
+        <item>Magyar</item>
+    </string-array>
+</resources>

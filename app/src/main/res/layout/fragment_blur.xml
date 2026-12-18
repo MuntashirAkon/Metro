@@ -7,10 +7,22 @@
     android:clickable="true"
     android:focusable="true">
 
+    <!-- Liquid background (rotating blurred cover). Must stay first, behind everything. -->
+    <code.name.monkey.retromusic.views.LiquidBackgroundView
+        android:id="@+id/liquidBackground"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- Old blur background, kept hidden so existing references still compile. -->
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/colorBackground"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:visibility="gone"
         android:scaleType="centerCrop"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -22,11 +34,48 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/shadow_blur_theme"
+        android:alpha="0.2"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+
+    <!-- Full-screen cover: static image + animated video, fading into the Liquid background.
+         It ends at 57.5% of the screen height; the bottom 200dp (fadeHeightDp) is the blend. -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/fullCoverBottomGuideline"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintGuide_percent="0.575" />
+
+    <code.name.monkey.retromusic.views.BottomFadeFrameLayout
+        android:id="@+id/fullCoverContainer"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:alpha="0"
+        app:layout_constraintBottom_toBottomOf="@id/fullCoverBottomGuideline"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <ImageView
+            android:id="@+id/fullCoverImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop" />
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/fullCoverVideo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:resize_mode="zoom"
+            app:shutter_background_color="@android:color/transparent"
+            app:surface_type="texture_view"
+            app:use_controller="false" />
+    </code.name.monkey.retromusic.views.BottomFadeFrameLayout>
 
     <FrameLayout
         android:id="@+id/statusBarContainer"
@@ -40,15 +89,67 @@
     </FrameLayout>
 
 
+    <!-- Inline "Playing queue" list (shown instead of opening the queue page). It sits behind the
+         shrinking cover; its bottom edge is moved from code (BlurPlayerFragment.setQueueMode). -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/queueListBottomGuideline"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintGuide_begin="0dp" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/queueRecyclerView"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="12dp"
+        android:alpha="0"
+        android:clipToPadding="false"
+        android:fadingEdgeLength="48dp"
+        android:overScrollMode="never"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/queueListBottomGuideline"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusBarContainer"
+        tools:listitem="@layout/item_queue_blur" />
+
+    <!-- Synced lyrics: take exactly the queue list's place (same bounds, same fade). Shown instead
+         of the queue when the lyrics button is pressed; see BlurPlayerFragment.Panel. -->
+    <code.name.monkey.retromusic.lyrics.word.AppleLyricsView
+        android:id="@+id/lyricsView"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="12dp"
+        android:alpha="0"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/queueListBottomGuideline"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusBarContainer" />
+
+    <!-- Cover starts at ~12% of the screen height. The cover page itself already has a 16dp
+         inner margin, so an 8dp margin here gives the 24dp side gap of the design. -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/coverTopGuideline"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintGuide_percent="0.121" />
+
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/playerAlbumCoverFragment"
         android:name="code.name.monkey.retromusic.fragments.player.PlayerAlbumCoverFragment"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        app:layout_constraintDimensionRatio="H,1:1"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_percent="0.5"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/statusBarContainer" />
+        app:layout_constraintTop_toBottomOf="@id/coverTopGuideline" />
 
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/playbackControlsFragment"
@@ -59,19 +160,147 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/playerAlbumCoverFragment"
-        tools:layout="@layout/fragment_player_playback_controls" />
+        tools:layout="@layout/fragment_blur_player_playback_controls" />
 
+    <!-- Where the small cover lands in queue mode (left of the title, 48dp square, centered on the title + artist block). Invisible and
+         non-clickable normally; in queue mode it only swallows touches over the small cover. -->
+    <View
+        android:id="@+id/queueCoverTarget"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="43dp"
+        android:alpha="0"
+        android:visibility="invisible"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/playbackControlsFragment" />
 
+    <!-- Favorite + "more" circles at the right of the title (Apple Music style). The circle
+         centers sit 65.5dp below the top of the controls area, between title and artist. -->
+    <ImageButton
+        android:id="@+id/favoriteCircleButton"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginTop="51.5dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/bg_blur_circle_button"
+        android:contentDescription="@string/favorites"
+        android:padding="4dp"
+        android:scaleType="fitCenter"
+        app:layout_constraintEnd_toStartOf="@+id/moreCircleButton"
+        app:layout_constraintTop_toTopOf="@+id/playbackControlsFragment"
+        app:srcCompat="@drawable/ic_favorite_border"
+        app:tint="@android:color/white" />
+
+    <ImageButton
+        android:id="@+id/moreCircleButton"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginTop="51.5dp"
+        android:layout_marginEnd="32dp"
+        android:background="@drawable/bg_blur_circle_button"
+        android:contentDescription="More"
+        android:padding="4dp"
+        android:scaleType="fitCenter"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/playbackControlsFragment"
+        app:srcCompat="@drawable/ic_more_vert_blur"
+        app:tint="@android:color/white" />
+
+    <!-- Bottom icon row (lyrics, equalizer, queue), centered, 103dp between icon centers -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/playerToolbar"
         style="@style/Toolbar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
+        android:layout_marginBottom="11dp"
+        android:translationY="-1dp"
+        android:background="@android:color/transparent"
+        app:contentInsetEnd="0dp"
+        app:contentInsetLeft="0dp"
+        app:contentInsetRight="0dp"
+        app:contentInsetStart="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/playbackControlsFragment"
-        app:navigationIcon="@drawable/ic_keyboard_arrow_down" />
+        app:layout_constraintTop_toBottomOf="@id/playbackControlsFragment" />
+
+    <!-- Translate button of the lyrics (Apple Music): a translucent circle at the bottom left of
+         the lyrics. Only visible while the lyrics are open. Faded = translation off. -->
+    <ImageButton
+        android:id="@+id/translateButton"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="30dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_blur_circle_button"
+        android:contentDescription="@string/lyrics_translate"
+        android:padding="7dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/lyricsView"
+        app:layout_constraintStart_toStartOf="parent"
+        app:srcCompat="@drawable/ic_translate_lyrics"
+        app:tint="@android:color/white" />
+
+    <!-- Karaoke button, bottom right of the lyrics: pulses with a percentage while the song is
+         separated, then opens the two levels above it. -->
+    <FrameLayout
+        android:id="@+id/karaokeButton"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="30dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_blur_circle_button"
+        android:contentDescription="@string/karaoke"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/lyricsView"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <ImageView
+            android:id="@+id/karaokeIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/ic_karaoke"
+            app:tint="@android:color/white" />
+
+        <TextView
+            android:id="@+id/karaokePercent"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:textColor="@android:color/white"
+            android:textSize="10dp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/karaokeLevels"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="26dp"
+        android:layout_marginBottom="10dp"
+        android:layoutDirection="ltr"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/karaokeButton"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <code.name.monkey.retromusic.karaoke.KaraokeLevelView
+            android:id="@+id/karaokeMusic"
+            android:layout_width="42dp"
+            android:layout_height="150dp"
+            android:contentDescription="@string/karaoke_music" />
+
+        <code.name.monkey.retromusic.karaoke.KaraokeLevelView
+            android:id="@+id/karaokeVocals"
+            android:layout_width="42dp"
+            android:layout_height="150dp"
+            android:layout_marginStart="8dp"
+            android:contentDescription="@string/karaoke_vocals" />
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -20,6 +20,7 @@ import android.content.*
 import android.database.Cursor
 import android.net.Uri
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -28,6 +29,7 @@ import code.name.monkey.retromusic.extensions.showToast
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.repository.SongRepository
 import code.name.monkey.retromusic.service.MusicService
+import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.getExternalStorageDirectory
 import code.name.monkey.retromusic.util.logE
 import org.koin.core.component.KoinComponent
@@ -260,11 +262,40 @@ object MusicPlayerRemote : KoinComponent {
         } else -1
     }
 
+    // The last seek, until the player's position has caught up with it (see lyricsProgressMillis)
+    private var pendingSeekTo = -1
+    private var pendingSeekAt = 0L
+
     fun seekTo(millis: Int): Int {
         return if (musicService != null) {
+            pendingSeekTo = millis
+            pendingSeekAt = SystemClock.uptimeMillis()
             musicService!!.seek(millis)
         } else -1
     }
+
+    /**
+     * The position for the lyrics. MediaPlayer is asynchronous: for a moment after a seek it can
+     * still report where it was, and the lyrics jumped back to the old line before going to the
+     * new one. Until the player agrees with the seek (or 1.5 s pass) the seek target, running on
+     * from the moment of the seek, is used instead. The user's lyrics delay is applied last.
+     */
+    val lyricsProgressMillis: Int
+        get() {
+            val raw = songProgressMillis
+            if (raw < 0) return raw
+            var position = raw
+            if (pendingSeekTo >= 0) {
+                val now = SystemClock.uptimeMillis()
+                val expected = pendingSeekTo + if (isPlaying) (now - pendingSeekAt).toInt() else 0
+                if (kotlin.math.abs(raw - expected) <= 300 || now - pendingSeekAt > 1500L) {
+                    pendingSeekTo = -1
+                } else {
+                    position = expected
+                }
+            }
+            return (position - PreferenceUtil.lyricsOffsetMs).coerceAtLeast(0)
+        }
 
     fun cycleRepeatMode(): Boolean {
         if (musicService != null) {

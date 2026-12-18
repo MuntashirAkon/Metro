@@ -27,6 +27,11 @@ import code.name.monkey.retromusic.util.PreferenceUtil
 interface LastAddedRepository {
     fun recentSongs(): List<Song>
 
+    /** Newest songs on the device, regardless of the "last added" cutoff setting. */
+    fun latestSongs(limit: Int): List<Song>
+    fun latestAlbums(limit: Int): List<Album>
+    fun latestArtists(limit: Int): List<Artist>
+
     fun recentAlbums(): List<Album>
 
     fun recentArtists(): List<Artist>
@@ -41,12 +46,37 @@ class RealLastAddedRepository(
         return songRepository.songs(makeLastAddedCursor())
     }
 
+    override fun latestSongs(limit: Int): List<Song> {
+        val cursor = songRepository.makeSongCursor(
+            null,
+            null,
+            MediaStore.Audio.Media.DATE_ADDED + " DESC"
+        )
+        return songRepository.songs(cursor).take(limit)
+    }
+
+    override fun latestAlbums(limit: Int): List<Album> {
+        return albumRepository.splitIntoAlbums(latestSongs(limit), sorted = false)
+    }
+
+    override fun latestArtists(limit: Int): List<Artist> {
+        return if (PreferenceUtil.multiArtistsEnabled) {
+            artistRepository.splitIntoMultiArtists(latestSongs(limit))
+        } else {
+            artistRepository.splitIntoArtists(latestAlbums(limit))
+        }
+    }
+
     override fun recentAlbums(): List<Album> {
         return albumRepository.splitIntoAlbums(recentSongs(), sorted = false)
     }
 
     override fun recentArtists(): List<Artist> {
-        return artistRepository.splitIntoArtists(recentAlbums())
+        return if (PreferenceUtil.multiArtistsEnabled) {
+            artistRepository.splitIntoMultiArtists(recentSongs())
+        } else {
+            artistRepository.splitIntoArtists(recentAlbums())
+        }
     }
 
     private fun makeLastAddedCursor(): Cursor? {

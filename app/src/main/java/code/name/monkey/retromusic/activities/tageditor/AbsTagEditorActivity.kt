@@ -193,6 +193,26 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
             }
         }
 
+    protected val trackTotal: String?
+        get() {
+            return try {
+                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.TRACK_TOTAL)
+            } catch (e: Exception) {
+                logE(e)
+                null
+            }
+        }
+
+    protected val discTotal: String?
+        get() {
+            return try {
+                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.DISC_TOTAL)
+            } catch (e: Exception) {
+                logE(e)
+                null
+            }
+        }
+
     protected val lyrics: String?
         get() {
             return try {
@@ -266,7 +286,7 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
         editorImage.setOnClickListener { show }
     }
 
-    private fun startImagePicker() {
+    protected fun startImagePicker() {
         pickArtworkImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 

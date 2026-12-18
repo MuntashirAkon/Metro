@@ -62,6 +62,8 @@ import code.name.monkey.retromusic.helper.ShuffleHelper.makeShuffleList
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.model.Song.Companion.emptySong
 import code.name.monkey.retromusic.model.smartplaylist.AbsSmartPlaylist
+import code.name.monkey.retromusic.db.toPlayCount
+import code.name.monkey.retromusic.repository.RealRepository
 import code.name.monkey.retromusic.providers.HistoryStore
 import code.name.monkey.retromusic.providers.MusicPlaybackQueueStore
 import code.name.monkey.retromusic.providers.SongPlayCountStore
@@ -73,6 +75,7 @@ import code.name.monkey.retromusic.service.playback.Playback.PlaybackCallbacks
 import code.name.monkey.retromusic.util.MusicUtil
 import code.name.monkey.retromusic.util.MusicUtil.toggleFavorite
 import code.name.monkey.retromusic.util.PackageValidator
+import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.PreferenceUtil.crossFadeDuration
 import code.name.monkey.retromusic.util.PreferenceUtil.isAlbumArtOnLockScreen
 import code.name.monkey.retromusic.util.PreferenceUtil.isBluetoothSpeaker
@@ -639,11 +642,11 @@ class MusicService : MediaBrowserServiceCompat(),
                 playbackManager.setPlaybackSpeedPitch(playbackSpeed, playbackPitch)
             }
 
-            CROSS_FADE_DURATION -> {
+            CROSS_FADE_DURATION, AUTO_MIX -> {
                 val progress = songProgressMillis
                 val wasPlaying = isPlaying
 
-                if (playbackManager.maybeSwitchToCrossFade(crossFadeDuration)) {
+                if (playbackManager.maybeSwitchToCrossFade(PreferenceUtil.needsCrossFadePlayer)) {
                     restorePlaybackState(wasPlaying, progress)
                 } else {
                     playbackManager.setCrossFadeDuration(crossFadeDuration)
@@ -1095,6 +1098,18 @@ class MusicService : MediaBrowserServiceCompat(),
         }
     }
 
+    private suspend fun recordPlayedSong(song: Song) {
+        if (song.id == Song.emptySong.id) return
+        val repository = get<RealRepository>(RealRepository::class.java)
+        if (!PreferenceUtil.pauseHistory) {
+            repository.upsertSongInHistory(song)
+        }
+        val entry = repository.findSongExistInPlayCount(song.id)
+            ?.apply { playCount += 1 }
+            ?: song.toPlayCount()
+        repository.upsertSongInPlayCount(entry)
+    }
+
     private fun handleChangeInternal(what: String) {
         when (what) {
             PLAY_STATE_CHANGED -> {
@@ -1136,6 +1151,9 @@ class MusicService : MediaBrowserServiceCompat(),
                     }
                     songPlayCountHelper.notifySongChanged(currentSong)
                     storage.saveSong(currentSong)
+                    // recorded here (not in the activity) so songs played while the app
+                    // is closed still reach History / Most played
+                    recordPlayedSong(currentSong)
                 }
             }
 
@@ -1203,6 +1221,21 @@ class MusicService : MediaBrowserServiceCompat(),
         }
         playbackManager.setDataSource(currentSong, force) { success ->
             completion(success)
+        }
+    }
+
+    /** Opens the current song again where it was: karaoke was turned on or off. */
+    @Synchronized
+    fun reloadCurrentSource() {
+        val wasPlaying = isPlaying
+        val progress = songProgressMillis
+        playbackManager.setDataSource(currentSong, true) { success ->
+            if (success) {
+                if (progress > 0) seek(progress)
+                if (wasPlaying) play()
+                prepareNextImpl()
+            }
+            notifyChange(PLAY_STATE_CHANGED)
         }
     }
 

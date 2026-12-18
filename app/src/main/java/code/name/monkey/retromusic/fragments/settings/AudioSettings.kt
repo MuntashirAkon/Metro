@@ -14,6 +14,9 @@
  */
 package code.name.monkey.retromusic.fragments.settings
 
+import code.name.monkey.retromusic.helper.MusicPlayerRemote
+import code.name.monkey.retromusic.karaoke.Karaoke
+import code.name.monkey.retromusic.karaoke.KaraokeModel
 import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -22,6 +25,7 @@ import android.os.Bundle
 import androidx.core.app.ActivityCompat
 import androidx.preference.Preference
 import code.name.monkey.appthemehelper.util.VersionUtils
+import code.name.monkey.retromusic.AUTO_MIX
 import code.name.monkey.retromusic.BLUETOOTH_PLAYBACK
 import code.name.monkey.retromusic.EQUALIZER
 import code.name.monkey.retromusic.R
@@ -40,6 +44,30 @@ class AudioSettings : AbsSettingsFragment() {
             eqPreference?.summary = resources.getString(R.string.no_equalizer)
         } else {
             eqPreference?.isEnabled = true
+        }
+        val autoMix: Preference? = findPreference(AUTO_MIX)
+        setSummary(autoMix)
+        autoMix?.setOnPreferenceChangeListener { preference, newValue ->
+            setSummary(preference, newValue)
+            true
+        }
+        val karaokeModel: Preference? = findPreference(KaraokeModel.PREFERENCE)
+        setSummary(karaokeModel)
+        karaokeModel?.setOnPreferenceChangeListener { preference, newValue ->
+            setSummary(preference, newValue)
+            val service = MusicPlayerRemote.musicService
+            val wasOn = service != null && Karaoke.isOn(MusicPlayerRemote.currentSong)
+            Karaoke.modelChanged()
+            // Back to the original; posted so the new choice is saved first.
+            if (wasOn) view?.post { service?.reloadCurrentSource() }
+            true
+        }
+        findPreference<Preference>(Karaoke.LIVE)?.setOnPreferenceChangeListener { _, _ ->
+            val service = MusicPlayerRemote.musicService
+            val wasOn = service != null && Karaoke.isOn(MusicPlayerRemote.currentSong)
+            Karaoke.modelChanged()
+            if (wasOn) view?.post { service?.reloadCurrentSource() }
+            true
         }
         eqPreference?.setOnPreferenceClickListener {
             NavigationUtil.openEqualizer(requireActivity())

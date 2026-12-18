@@ -351,7 +351,7 @@
     <string name="pref_summary_colored_app">The background and control button colors change according to the album art from the now playing screen</string>
     <string name="pref_summary_colored_app_shortcuts">Colors the app shortcuts in the accent color. Every time you change the color please toggle this to take effect</string>
     <string name="pref_summary_colored_notification">"Colors the notification in the album cover\u2019s vibrant color"</string>
-    <string name="pref_summary_cross_fade">Duration to crossfade between songs</string>
+    <string name="pref_summary_cross_fade">Duration to crossfade between songs. Auto Mix picks its own when on</string>
     <string name="pref_summary_desaturated_color">As per Material Design guide lines in dark mode colors should be desaturated</string>
     <string name="pref_summary_expand_now_playing_panel">Clicking on the notification will show now playing screen instead of the home screen</string>
     <string name="pref_summary_extra_controls">Add extra controls for mini player</string>
@@ -563,4 +563,65 @@
     <string name="you_will_be_forwarded_to_the_issue_tracker_website">You will be forwarded to the issue tracker website.</string>
     <string name="your_account_data_is_only_used_for_authentication">Your account data is only used for authentication.</string>
     <string name="could_not_write_tags_to_file">Could not write tags to the music file!</string>
+    <string name="karaoke">Karaoke (remove vocals)</string>
+    <string name="karaoke_on">Karaoke on</string>
+    <string name="karaoke_off">Karaoke off</string>
+    <string name="karaoke_downloading">Downloading the voice model (once)… %1$d%%</string>
+    <string name="karaoke_preparing">Removing the vocals… %1$d%%</string>
+    <string name="karaoke_background">Continue in background</string>
+    <string name="karaoke_busy">Still preparing “%1$s”</string>
+    <string name="karaoke_ready">Karaoke is ready for “%1$s”</string>
+    <string name="karaoke_failed">Karaoke failed: %1$s</string>
+    <string name="karaoke_percent">%1$d%%</string>
+    <string name="karaoke_cancelled">Stopped</string>
+    <string name="karaoke_vocals">Vocals level</string>
+    <string name="karaoke_music">Music level</string>
+    <string name="pref_title_karaoke_model">Karaoke model</string>
+    <string name="pref_title_karaoke_live">Live vocal separation</string>
+    <string name="pref_summary_karaoke_live">Separates while the song plays, with no waiting and nothing saved. Uses the model chosen above (the high quality one needs a strong phone), needs more processing, and starts a few seconds late.</string>
+    <string name="pref_karaoke_model_light">Light (faster)</string>
+    <string name="pref_karaoke_model_quality">High quality (slower, needs a strong phone)</string>
+    <string-array name="pref_karaoke_model_titles">
+        <item>@string/pref_karaoke_model_light</item>
+        <item>@string/pref_karaoke_model_quality</item>
+    </string-array>
+    <string-array name="pref_karaoke_model_values" translatable="false">
+        <item>light</item>
+        <item>quality</item>
+    </string-array>
+    <string name="pref_title_auto_mix">Auto Mix</string>
+    <string name="pref_auto_mix_off">Off</string>
+    <string name="pref_auto_mix_auto">Automatic (picks for each pair of songs)</string>
+    <string name="pref_auto_mix_blend">Smooth blend</string>
+    <string name="pref_auto_mix_bass_swap">DJ bass swap</string>
+    <string-array name="pref_auto_mix_titles">
+        <item>@string/pref_auto_mix_off</item>
+        <item>@string/pref_auto_mix_auto</item>
+        <item>@string/pref_auto_mix_blend</item>
+        <item>@string/pref_auto_mix_bass_swap</item>
+    </string-array>
+    <string-array name="pref_auto_mix_values" translatable="false">
+        <item>off</item>
+        <item>auto</item>
+        <item>blend</item>
+        <item>bass_swap</item>
+    </string-array>
+    <string name="pref_title_karaoke_sync">Karaoke lyrics timing (ms)</string>
+    <string name="pref_summary_karaoke_sync">Lyrics late: raise it. Lyrics early: lower it. Only for karaoke playback.</string>
+    <string-array name="pref_karaoke_sync_values" translatable="false">
+        <item>-300</item>
+        <item>-200</item>
+        <item>-150</item>
+        <item>-100</item>
+        <item>-50</item>
+        <item>0</item>
+        <item>50</item>
+        <item>100</item>
+        <item>150</item>
+        <item>200</item>
+        <item>300</item>
+    </string-array>
+    <string name="pref_title_spotify_canvas">Spotify Canvas</string>
+    <string name="pref_summary_spotify_canvas">Play the looping Spotify Canvas video behind the Blur player when a song has one. Unofficial and can stop working at any time. Uses more mobile data and storage.</string>
+    <string name="pref_spotify_canvas_last_lookup">Last lookup: %1$s</string>
 </resources>
