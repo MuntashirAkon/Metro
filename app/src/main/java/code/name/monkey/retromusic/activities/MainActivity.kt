@@ -109,8 +109,9 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
                 }
             }
         }
-        navController.addOnDestinationChangedListener { _, destination, arguments ->
-            code.name.monkey.retromusic.util.DetailPrefetch.onDestination(this, destination.id, arguments)
+        navController.addOnDestinationChangedListener { _, destination, _ ->
+            // DetailPrefetch.onDestination(...) is switched off: decoding the big header picture
+            // during the opening animation made it stutter on a modest phone.
             if (destination.id == navGraph.startDestinationId) {
                 currentFragment(R.id.fragment_container)?.enterTransition = null
             }
