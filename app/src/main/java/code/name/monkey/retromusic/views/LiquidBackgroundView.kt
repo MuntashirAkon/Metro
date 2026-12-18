@@ -114,6 +114,7 @@ class LiquidBackgroundView @JvmOverloads constructor(
     /** Call whenever the song changes. Pass the cover bitmap (it is copied). */
     fun setArtwork(bitmap: Bitmap?, animate: Boolean = true) {
         val prepared = bitmap?.let { prepare(it) }
+        val animate = animate && solidMix < 1f // hidden behind the flat colour: nothing to fade
         frameDirty = true
         crossfadeAnimator?.cancel()
         val old = active
@@ -161,6 +162,13 @@ class LiquidBackgroundView @JvmOverloads constructor(
         solidAnimator?.cancel()
         solidColorAnimator?.cancel()
         val target = if (color != null) 1f else 0f
+        if (color == null && solidMix > 0f) {
+            // the liquid was not drawn while hidden: its pictures are old (maybe of the previous
+            // song). Draw it fresh before it shows, or the colours flash.
+            older = null
+            newer = null
+            frameDirty = true
+        }
         if (color != null) {
             if (solidMix == 0f || !animate) {
                 solidColor = color
@@ -450,7 +458,7 @@ class LiquidBackgroundView @JvmOverloads constructor(
         // screen. It is blurred so much that 64 px look the same as 128 px did, for a quarter of
         // the pixels. BLUR_HALF is scaled with it (10 of 128 == 5 of 64): same blur on screen.
         const val SOLID_MS = 500L
-        const val SOLID_BOTTOM_DARKEN = 0.78f
+        const val SOLID_BOTTOM_DARKEN = 1f
         const val RENDER_DIM = 64
         const val OVERSCAN = 1.3f
         const val SATURATION = 2.5f

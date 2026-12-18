@@ -278,7 +278,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             y += stepY
         }
         if (n == 0) return null
-        val k = 0.82f
+        val k = 0.87f
         return Color.rgb((r / n * k).toInt(), (g / n * k).toInt(), (b / n * k).toInt())
     }
 
