@@ -142,26 +142,27 @@ class PlayerAlbumCoverFragment : AbsMusicServiceFragment(R.layout.fragment_playe
     private fun updateLyrics() {
         val song = MusicPlayerRemote.currentSong
         lifecycleScope.launch(Dispatchers.IO) {
+            // the view can be destroyed at any point while this runs (player closed, rotation)
             val lrcFile = LyricUtil.getSyncedLyricsFile(song)
             if (lrcFile != null) {
-                binding.lyricsView.loadLrc(lrcFile)
+                _binding?.lyricsView?.loadLrc(lrcFile)
             } else {
                 val embeddedLyrics = LyricUtil.getEmbeddedSyncedLyrics(song.data)
                 if (embeddedLyrics != null) {
-                    binding.lyricsView.loadLrc(embeddedLyrics)
+                    _binding?.lyricsView?.loadLrc(embeddedLyrics)
                 } else {
                     withContext(Dispatchers.Main) {
-                        binding.lyricsView.reset()
-                        binding.lyricsView.setLabel(context?.getString(R.string.no_lyrics_found))
+                        val b = _binding ?: return@withContext
+                        b.lyricsView.reset()
+                        b.lyricsView.setLabel(context?.getString(R.string.no_lyrics_found))
                     }
                 }
             }
         }
-
     }
 
     override fun onUpdateProgressViews(progress: Int, total: Int) {
-        binding.lyricsView.updateTime(progress.toLong())
+        _binding?.lyricsView?.updateTime(progress.toLong())
     }
 
     @SuppressLint("ClickableViewAccessibility")

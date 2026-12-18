@@ -331,6 +331,8 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         val toolbar = binding.playerToolbar
         toolbar.clipChildren = false
         toolbar.post {
+            // the fragment can be detached / its view destroyed before this runs
+            if (!isAdded || _binding == null) return@post
             val menuView = toolbar.children.firstOrNull { it is ActionMenuView } as? ActionMenuView
                 ?: return@post
             menuView.clipChildren = false
