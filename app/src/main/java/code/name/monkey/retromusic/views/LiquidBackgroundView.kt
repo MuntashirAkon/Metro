@@ -146,6 +146,60 @@ class LiquidBackgroundView @JvmOverloads constructor(
         invalidate()
     }
 
+    // Solid mode (video covers): instead of the moving liquid, a flat colour taken from the
+    // bottom of the video frame, slightly darker towards the screen bottom. The video fades into
+    // it. 0 = liquid, 1 = solid; it eases between the two.
+    private var solidColor = Color.BLACK
+    private var solidMix = 0f
+    private var solidAnimator: ValueAnimator? = null
+    private val solidPaint = Paint()
+
+    private var solidColorAnimator: ValueAnimator? = null
+
+    /** Flat colour mode on (a colour) or off (null = back to the liquid). */
+    fun setSolidColor(color: Int?, animate: Boolean = true) {
+        solidAnimator?.cancel()
+        solidColorAnimator?.cancel()
+        val target = if (color != null) 1f else 0f
+        if (color != null) {
+            if (solidMix == 0f || !animate) {
+                solidColor = color
+            } else {
+                val from = solidColor
+                solidColorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = SOLID_MS
+                    addUpdateListener {
+                        solidColor = androidx.core.graphics.ColorUtils
+                            .blendARGB(from, color, it.animatedValue as Float)
+                        invalidate()
+                    }
+                    start()
+                }
+            }
+        }
+        if (!animate || solidMix == target) {
+            solidMix = target
+            updateTicker()
+            invalidate()
+            return
+        }
+        solidAnimator = ValueAnimator.ofFloat(solidMix, target).apply {
+            duration = SOLID_MS
+            interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+            addUpdateListener {
+                solidMix = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    updateTicker()
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
+
     /** The motion only runs while music is playing. */
     fun setPlaying(value: Boolean) {
         playing = value
@@ -160,6 +214,8 @@ class LiquidBackgroundView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         stopTicks()
         crossfadeAnimator?.cancel()
+        solidAnimator?.cancel()
+        solidColorAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 
@@ -182,7 +238,7 @@ class LiquidBackgroundView @JvmOverloads constructor(
 
     private fun updateTicker() {
         // windowVisibility: isShown knows nothing of the app being in the background
-        val shouldRun = playing && active != null && isAttachedToWindow && isShown &&
+        val shouldRun = playing && active != null && solidMix < 1f && isAttachedToWindow && isShown &&
             windowVisibility == View.VISIBLE
         if (shouldRun && !running) {
             running = true
@@ -197,8 +253,13 @@ class LiquidBackgroundView @JvmOverloads constructor(
         val w = width
         val h = height
         if (w <= 0 || h <= 0) return
+        if (solidMix >= 1f) {
+            drawSolid(canvas, w, h, 1f)
+            return
+        }
         if (active == null) {
             canvas.drawColor(if (isLightTheme) Color.WHITE else Color.BLACK)
+            drawSolid(canvas, w, h, solidMix)
             return
         }
 
@@ -249,8 +310,27 @@ class LiquidBackgroundView @JvmOverloads constructor(
         outPaint.alpha = 255
 
         if (isLightTheme) canvas.drawColor(Color.argb(153, 255, 255, 255))
+        if (solidMix > 0f) drawSolid(canvas, w, h, solidMix)
         if (running) scheduleNext()
     }
+
+    private fun drawSolid(canvas: Canvas, w: Int, h: Int, alpha: Float) {
+        val top = solidColor
+        val bottom = darken(top, SOLID_BOTTOM_DARKEN)
+        solidPaint.shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, h.toFloat(), top, bottom, android.graphics.Shader.TileMode.CLAMP
+        )
+        solidPaint.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), solidPaint)
+        solidPaint.shader = null
+    }
+
+    private fun darken(color: Int, factor: Float): Int =
+        Color.rgb(
+            (Color.red(color) * factor).roundToInt(),
+            (Color.green(color) * factor).roundToInt(),
+            (Color.blue(color) * factor).roundToInt(),
+        )
 
     private fun ensureFrames(sw: Int, sh: Int) {
         if (frameW == sw && frameH == sh) return
@@ -369,6 +449,8 @@ class LiquidBackgroundView @JvmOverloads constructor(
         // The picture is drawn small and blurred by the CPU every frame, then scaled up to the
         // screen. It is blurred so much that 64 px look the same as 128 px did, for a quarter of
         // the pixels. BLUR_HALF is scaled with it (10 of 128 == 5 of 64): same blur on screen.
+        const val SOLID_MS = 500L
+        const val SOLID_BOTTOM_DARKEN = 0.78f
         const val RENDER_DIM = 64
         const val OVERSCAN = 1.3f
         const val SATURATION = 2.5f

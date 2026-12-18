@@ -82,6 +82,7 @@ import com.h6ah4i.android.widget.advrecyclerview.utils.WrapperAdapterUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
 
 
 class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
@@ -221,11 +222,64 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     private fun onColorSource(songId: Long, videoFrame: Bitmap?) {
         videoColors = videoFrame != null
         coverColorsSongId = songId
+        videoFrameColor = videoFrame?.let { bottomColorOf(it) }
         if (videoFrame != null) {
             _binding?.liquidBackground?.setArtwork(videoFrame)
         } else {
             showCoverColors()
         }
+        updateSolidBackground()
+    }
+
+    // Video cover: the background is one flat colour taken from the bottom of the video (the
+    // video fades into it). Everything else (square cover, queue, lyrics) keeps the liquid.
+    private var videoFrameColor: Int? = null
+
+    private fun updateSolidBackground() {
+        val color = if (videoColors && !queueMode) videoFrameColor else null
+        _binding?.liquidBackground?.setSolidColor(color)
+    }
+
+    /**
+     * Average colour of the bottom strip of what the video shows. The video is centre-cropped
+     * into the cover container (full width, 57.5% of the screen height), so only that part of the
+     * frame counts. Slightly darkened so the white controls stay readable.
+     */
+    private fun bottomColorOf(frame: Bitmap): Int? {
+        val bg = _binding?.liquidBackground ?: return null
+        val w = bg.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val h = bg.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val fw = frame.width
+        val fh = frame.height
+        if (fw <= 0 || fh <= 0) return null
+        val containerH = h * 0.575f
+        val scale = max(w.toFloat() / fw, containerH / fh)
+        val visibleH = (containerH / scale).coerceAtMost(fh.toFloat())
+        val visibleTop = (fh - visibleH) / 2f
+        val y0 = (visibleTop + visibleH * 0.90f).toInt().coerceIn(0, fh - 1)
+        val y1 = (visibleTop + visibleH).toInt().coerceIn(y0 + 1, fh)
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var n = 0
+        val stepX = max(1, fw / 40)
+        val stepY = max(1, (y1 - y0) / 6)
+        var y = y0
+        while (y < y1) {
+            var x = 0
+            while (x < fw) {
+                val px = frame.getPixel(x, y)
+                r += Color.red(px)
+                g += Color.green(px)
+                b += Color.blue(px)
+                n++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (n == 0) return null
+        val k = 0.82f
+        return Color.rgb((r / n * k).toInt(), (g / n * k).toInt(), (b / n * k).toInt())
     }
 
     private fun showCoverColors() {
@@ -478,6 +532,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             // The queue needs at least one song
             if (MusicPlayerRemote.playingQueue.isEmpty()) return
             queueMode = true
+            updateSolidBackground()
             queueSettled = false
             if (PreferenceUtil.showLyrics) {
                 PreferenceUtil.showLyrics = false
@@ -572,6 +627,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             startPinning()
         } else {
             queueMode = false
+            updateSolidBackground()
             queueSettled = false
             rootView.removeCallbacks(queueSettleRunnable)
             stopPinning()
