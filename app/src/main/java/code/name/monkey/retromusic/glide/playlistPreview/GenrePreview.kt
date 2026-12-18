@@ -26,6 +26,9 @@ class GenrePreview(val genre: Genre, val songs: List<Song>) {
         songs.fold(songs.size) { acc, s -> 31 * acc + s.id.hashCode() }
     }
 
+    // stable between runs: Glide's disk cache key comes from toString() (see PlaylistPreview)
+    override fun toString(): String = "GenrePreview:${genre.id}:$songsSignature"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false

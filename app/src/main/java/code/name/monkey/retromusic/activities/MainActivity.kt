@@ -109,7 +109,8 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
                 }
             }
         }
-        navController.addOnDestinationChangedListener { _, destination, _ ->
+        navController.addOnDestinationChangedListener { _, destination, arguments ->
+            code.name.monkey.retromusic.util.DetailPrefetch.onDestination(this, destination.id, arguments)
             if (destination.id == navGraph.startDestinationId) {
                 currentFragment(R.id.fragment_container)?.enterTransition = null
             }
