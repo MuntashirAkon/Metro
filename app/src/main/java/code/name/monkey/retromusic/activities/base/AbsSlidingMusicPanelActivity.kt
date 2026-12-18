@@ -510,9 +510,11 @@ abstract class AbsSlidingMusicPanelActivity : AbsMusicServiceActivity(),
         // Changing a glass setting rebuilds the tabs and restyles the pills in the middle of a
         // layout pass, which left the folded bar / mini player distorted until the page was
         // left. Re-apply the fold state once the new layout is done, and force a fresh layout.
+        reapplySheetProgress()
         binding.root.post {
             if (isFinishing || isDestroyed) return@post
             renderCompact()
+            reapplySheetProgress()
             binding.navigationView.requestLayout()
             binding.slidingPanel.requestLayout()
             miniPlayerFragment?.view?.requestLayout()
@@ -525,6 +527,16 @@ abstract class AbsSlidingMusicPanelActivity : AbsMusicServiceActivity(),
                 it.invalidate()
             }
         }
+    }
+
+    /**
+     * Rebuilding / re-styling the glass pills (every onResume) puts the bar and the mini player
+     * pill back in their closed-sheet state. If the player is open (or half open) the choreographer
+     * has to draw its state again, otherwise the bar shows on top of the player and the closing
+     * drag starts from wrong sizes (no / broken animation).
+     */
+    private fun reapplySheetProgress() {
+        if (sheetProgress > 0f) choreographer?.render(sheetProgress)
     }
 
     // ---- folded bar (circle + mini player pill) while scrolling down, like Square ----
@@ -929,7 +941,12 @@ abstract class AbsSlidingMusicPanelActivity : AbsMusicServiceActivity(),
             // icon of the page you came from) next to the mini player.
             glassDetailMode = !visible
             binding.navigationView.isVisible = true
-            binding.navigationView.translationY = 0F
+            // While the player is open (or moving) the choreographer keeps the bar pushed away.
+            // Resetting it here (e.g. when a detail page is opened FROM the player) brought the
+            // bar back on top of the player.
+            if (bottomSheetBehavior.state == STATE_COLLAPSED && sheetProgress <= 0f) {
+                binding.navigationView.translationY = 0F
+            }
             if (bottomSheetBehavior.state != STATE_EXPANDED) binding.navigationView.bringToFront()
             hideBottomSheet(
                 hide = hideBottomSheet,
