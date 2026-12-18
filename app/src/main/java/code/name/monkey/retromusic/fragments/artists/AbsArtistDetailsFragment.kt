@@ -553,6 +553,25 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
 
     // بنمسك لحظة انتهاء أنيميشن الدخول (اللي جاي من NavOptions) من غير ما نغيّره - نفس اللي
     // الـ framework كان هيعمله بالظبط، بس بنربط عليه listener.
+
+    // أول دخول للصفحة دي (push) من غير أنيميشن من الـ NavOptions: بنفرض أنيميشن الدخول
+    // بنفسنا عشان يشتغل من أي مكان اتفتحت منه. الرجوع للصفحة بعد قفل صفحة فوقها مش بيتأثر.
+    private var enterAnimHandled = false
+
+    private fun forcedEnterAnim(): Animation? {
+        if (enterAnimHandled) return null
+        enterAnimHandled = true
+        val prev = runCatching { findNavController().previousBackStackEntry?.destination?.id }.getOrNull()
+        val fromDetail = prev == R.id.albumDetailsFragment ||
+            prev == R.id.playlistDetailsFragment ||
+            prev == R.id.artistDetailsFragment ||
+            prev == R.id.albumArtistDetailsFragment ||
+            prev == R.id.artistAllSongsFragment ||
+            prev == R.id.multiArtistDetailsFragment
+        val res = if (fromDetail) R.anim.nav_detail_in_right else R.anim.nav_slide_in_right
+        return runCatching { AnimationUtils.loadAnimation(requireContext(), res) }.getOrNull()
+    }
+
     override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
         // الصفحة بتتقفل (رجوع): الستاتس بار يرجع لوضعه الأصلي فورًا مع بداية أنيميشن الخروج،
         // مش بعد ما ينتهي. لو رايحين لصفحة تفاصيل تانية، releaseStatusBar() بتسيبه لها.
@@ -577,8 +596,10 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
             ) {
                 runCatching { AnimationUtils.loadAnimation(requireContext(), nextAnim) }.getOrNull()
             } else null
-        if (enter && anim != null) {
-            anim.setAnimationListener(object : Animation.AnimationListener {
+        val finalAnim = anim ?: if (enter) forcedEnterAnim() else null
+        if (enter) enterAnimHandled = true
+        if (enter && finalAnim != null) {
+            finalAnim.setAnimationListener(object : Animation.AnimationListener {
                 override fun onAnimationStart(animation: Animation?) {}
                 override fun onAnimationRepeat(animation: Animation?) {}
                 override fun onAnimationEnd(animation: Animation?) {
@@ -586,7 +607,7 @@ abstract class AbsArtistDetailsFragment : AbsMainActivityFragment(R.layout.fragm
                 }
             })
         }
-        return anim
+        return finalAnim
     }
 
     // الهيدر (الصورة + اللون) جاهز.

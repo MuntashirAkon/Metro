@@ -2016,6 +2016,25 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
             dest == R.id.multiArtistDetailsFragment
     }
 
+
+    // أول دخول للصفحة دي (push) من غير أنيميشن من الـ NavOptions: بنفرض أنيميشن الدخول
+    // بنفسنا عشان يشتغل من أي مكان اتفتحت منه. الرجوع للصفحة بعد قفل صفحة فوقها مش بيتأثر.
+    private var enterAnimHandled = false
+
+    private fun forcedEnterAnim(): Animation? {
+        if (enterAnimHandled) return null
+        enterAnimHandled = true
+        val prev = runCatching { findNavController().previousBackStackEntry?.destination?.id }.getOrNull()
+        val fromDetail = prev == R.id.albumDetailsFragment ||
+            prev == R.id.playlistDetailsFragment ||
+            prev == R.id.artistDetailsFragment ||
+            prev == R.id.albumArtistDetailsFragment ||
+            prev == R.id.artistAllSongsFragment ||
+            prev == R.id.multiArtistDetailsFragment
+        val res = if (fromDetail) R.anim.nav_detail_in_right else R.anim.nav_slide_in_right
+        return runCatching { AnimationUtils.loadAnimation(requireContext(), res) }.getOrNull()
+    }
+
     override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
         if (!enter && isPoppedToNonAlbumPage()) {
             // رجوع لقايمة الألبومات: ستاتس بار يرجع فورًا + انيميشن خروج خاص بالرجوع
@@ -2031,8 +2050,10 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
                 // نفس اللي الـ framework كان هيعمله بالظبط، بس بنمسك منه لحظة انتهاء الأنيميشن
                 runCatching { AnimationUtils.loadAnimation(requireContext(), nextAnim) }.getOrNull()
             } else null
-        if (enter && anim != null) {
-            anim.setAnimationListener(object : Animation.AnimationListener {
+        val finalAnim = anim ?: if (enter) forcedEnterAnim() else null
+        if (enter) enterAnimHandled = true
+        if (enter && finalAnim != null) {
+            finalAnim.setAnimationListener(object : Animation.AnimationListener {
                 override fun onAnimationStart(animation: Animation?) {}
                 override fun onAnimationRepeat(animation: Animation?) {}
                 override fun onAnimationEnd(animation: Animation?) {
@@ -2040,7 +2061,7 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
                 }
             })
         }
-        return anim
+        return finalAnim
     }
 
     private fun applyStatusBarAppearance(isLightBackground: Boolean) {
