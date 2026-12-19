@@ -173,6 +173,16 @@ object LyricsTranslator {
             cached(context, song, lyrics)?.let { return@withContext it }
             lastError = ""
             val language = targetLanguage()
+            if (PreferenceUtil.lyricsGoogleMode) {
+                // BitChord's way: batches through Google Translate, no keys
+                val result = GoogleLyricsEngine.translate(lyrics, language)
+                if (result == null) {
+                    lastError = GoogleLyricsEngine.lastError.trim()
+                    return@withContext null
+                }
+                save(context, song, lyrics, result)
+                return@withContext result
+            }
             // Every piece worth translating: a lyric line, or the background vocals of a line.
             // Only text with letters is sent (not "♪" or "...").
             val items = ArrayList<Item>()
@@ -558,7 +568,9 @@ object LyricsTranslator {
         val key = "${song.title}|${song.artistName}".hashCode()
         val language = targetLanguage().replace(Regex("[^A-Za-z0-9-]"), "_")
         // Bump PROMPT_VERSION when the prompt changes, so older translations are not shown again
-        return File(File(context.filesDir, "lyrics_translations"), "${key}_${language}_$PROMPT_VERSION.json")
+        // Google's answers are kept apart from the AI ones: they differ, and the switch can change
+        val engine = if (PreferenceUtil.lyricsGoogleMode) "_${GoogleLyricsEngine.CACHE_TAG}" else ""
+        return File(File(context.filesDir, "lyrics_translations"), "${key}_${language}_$PROMPT_VERSION$engine.json")
     }
 
     private fun save(context: Context, song: Song, lyrics: WordLyrics, lines: List<String?>) {

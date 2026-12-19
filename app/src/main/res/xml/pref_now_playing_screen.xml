@@ -47,6 +47,13 @@
 
     <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
         android:defaultValue="false"
+        android:key="lyrics_google_mode"
+        android:layout="@layout/list_item_view_switch"
+        android:summary="@string/pref_summary_lyrics_google"
+        android:title="@string/pref_title_lyrics_google" />
+
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
+        android:defaultValue="false"
         android:key="screen_on_lyrics"
         android:layout="@layout/list_item_view_switch"
         android:summary="@string/pref_keep_screen_on_summary"

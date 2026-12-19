@@ -18,6 +18,7 @@ import androidx.annotation.RequiresApi
 import code.name.monkey.retromusic.lyrics.word.LyricLine
 import code.name.monkey.retromusic.lyrics.word.LyricWord
 import code.name.monkey.retromusic.lyrics.word.WordLyrics
+import code.name.monkey.retromusic.util.PreferenceUtil
 
 /**
  * "Show Pronunciation": the lines of a song in Latin letters (pinyin, romanised Korean, kana
@@ -38,7 +39,7 @@ object LyricsRomanizer {
 
     /** True when some line is in a script other than Latin, so there is something to spell out. */
     fun wanted(lyrics: WordLyrics): Boolean =
-        available && lyrics.lines.any { line ->
+        (available || PreferenceUtil.lyricsGoogleMode) && lyrics.lines.any { line ->
             line.text.any(::foreign) || (line.background?.text?.any(::foreign) == true)
         }
 
@@ -50,6 +51,50 @@ object LyricsRomanizer {
         } catch (e: Exception) {
             lyrics
         }
+    }
+
+    /**
+     * [lyrics] with Google's spelling (BitChord's way, see [GoogleLyricsEngine]), under each line
+     * or in its place. Google spells a whole line at once, so a timed line keeps its first and last
+     * time as one word that sweeps over the whole spelling.
+     */
+    fun applyGoogle(
+        lyrics: WordLyrics,
+        spelling: GoogleLyricsEngine.Spelling,
+        replace: Boolean
+    ): WordLyrics = WordLyrics(
+        lyrics.lines.mapIndexed { index, line ->
+            val main = spelling.main.getOrNull(index)
+            val backing = spelling.background.getOrNull(index)
+            val background = if (replace && backing != null) {
+                line.background?.let { respell(it, wrapLike(it.text, backing)) }
+            } else {
+                line.background
+            }
+            when {
+                main == null -> line.copy(background = background)
+                replace -> respell(line, main).copy(background = background)
+                else -> line.copy(background = background, pronunciation = respell(line, main).let {
+                    LyricLine(line.startMs, line.endMs, it.text, it.words)
+                })
+            }
+        }
+    )
+
+    /** [line] with [text] in its place, the word timing squeezed into one word over all of it. */
+    private fun respell(line: LyricLine, text: String): LyricLine = line.copy(
+        text = text,
+        words = if (line.words.isEmpty() || text.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(LyricWord(0, text.length, line.words.first().startMs, line.words.last().endMs))
+        }
+    )
+
+    /** [spelt] in the same brackets as [original] (backing vocals are often wrapped in them). */
+    private fun wrapLike(original: String, spelt: String): String {
+        val trimmed = original.trim()
+        return if (trimmed.startsWith("(") && trimmed.endsWith(")")) "($spelt)" else spelt
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)

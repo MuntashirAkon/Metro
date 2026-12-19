@@ -29,6 +29,7 @@ import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.lyrics.word.AppleLyricsView
 import code.name.monkey.retromusic.lyrics.word.WordLyrics
 import code.name.monkey.retromusic.model.Song
+import code.name.monkey.retromusic.util.PreferenceUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -66,6 +67,10 @@ class LyricsTranslationController(
     /** The translation of the lines that is on screen now (null when none). */
     private var shownTranslation: List<String?>? = null
 
+    /** Google's spelling of the current song (BitChord's way), once fetched; null until then. */
+    private var spelling: GoogleLyricsEngine.Spelling? = null
+    private var spellJob: Job? = null
+
     /** Whether the lyrics have something to spell out (a script other than Latin). */
     private var canPronounce = false
     private var menu: PopupWindow? = null
@@ -96,6 +101,7 @@ class LyricsTranslationController(
     /** The lyrics of [song] were loaded ([lyrics] is null when it has none). */
     fun onLyrics(song: Song, lyrics: WordLyrics?) {
         cancelJob()
+        cancelSpelling()
         // A new song always starts with the translation off
         if (song.id != stateSongId) {
             stateSongId = song.id
@@ -104,6 +110,7 @@ class LyricsTranslationController(
         }
         this.song = song
         base = lyrics
+        spelling = null
         shownLanguage = ""
         shownTranslation = null
         canPronounce = lyrics != null && LyricsRomanizer.wanted(lyrics)
@@ -117,6 +124,8 @@ class LyricsTranslationController(
     /** The song changed: forget its lyrics. */
     fun clear() {
         cancelJob()
+        cancelSpelling()
+        spelling = null
         base = null
         song = null
         canPronounce = false
@@ -141,6 +150,13 @@ class LyricsTranslationController(
         job?.cancel()
         job = null
         stopLoading()
+    }
+
+    /** Stops the running Romanize fetch, if any. */
+    private fun cancelSpelling() {
+        spellJob?.cancel()
+        spellJob = null
+        if (job?.isActive != true) stopLoading()
     }
 
     private fun startLoading() {
@@ -185,7 +201,47 @@ class LyricsTranslationController(
         updateButton()
         // Same translation, other text: nothing to fetch again
         val lyrics = base ?: return
+        if (!pronounced) cancelSpelling()
+        if (pronounced && PreferenceUtil.lyricsGoogleMode && spelling == null) {
+            fetchSpelling(lyrics)
+        } else {
+            show(compose(lyrics, if (enabled) shownTranslation else null))
+        }
+    }
+
+    /**
+     * The Google way of Romanize (see [GoogleLyricsEngine]): the saved spelling at once, or a fetch
+     * during which the button pulses and the lines show as they are.
+     */
+    private fun fetchSpelling(lyrics: WordLyrics) {
+        val song = song ?: return
+        GoogleLyricsEngine.cachedSpelling(context, song, lyrics)?.let { saved ->
+            spelling = saved
+            show(compose(lyrics, if (enabled) shownTranslation else null))
+            return
+        }
         show(compose(lyrics, if (enabled) shownTranslation else null))
+        spellJob?.cancel()
+        startLoading()
+        spellJob = scope.launch {
+            val result = GoogleLyricsEngine.romanize(context, song, lyrics)
+            if (job?.isActive != true) stopLoading()
+            if (result == null) {
+                // Off again, so one tap tries once more
+                pronounced = false
+                updateButton()
+                val reason = GoogleLyricsEngine.lastError.trim()
+                if (reason.isNotBlank()) {
+                    Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, R.string.lyrics_pronunciation_failed, Toast.LENGTH_SHORT).show()
+                }
+                show(compose(lyrics, if (enabled) shownTranslation else null))
+                return@launch
+            }
+            spelling = result
+            show(compose(lyrics, if (enabled) shownTranslation else null))
+        }
     }
 
     /** The Apple Music menu above the button. */
@@ -225,7 +281,12 @@ class LyricsTranslationController(
      * never from the spelling.
      */
     private fun compose(lyrics: WordLyrics, translations: List<String?>?): WordLyrics {
-        val lines = if (pronounced) LyricsRomanizer.apply(lyrics, replace = enabled) else lyrics
+        val lines = when {
+            !pronounced -> lyrics
+            PreferenceUtil.lyricsGoogleMode ->
+                spelling?.let { LyricsRomanizer.applyGoogle(lyrics, it, replace = enabled) } ?: lyrics
+            else -> LyricsRomanizer.apply(lyrics, replace = enabled)
+        }
         return LyricsTranslator.apply(lines, translations)
     }
 

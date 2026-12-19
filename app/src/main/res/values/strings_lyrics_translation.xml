@@ -16,6 +16,9 @@
     <string name="lyrics_keys_remove">Remove key</string>
     <string name="lyrics_keys_exists">This key is already saved</string>
     <string name="lyrics_translation_device_language">Device language</string>
+    <string name="pref_title_lyrics_google">Google translation and Romanize</string>
+    <string name="pref_summary_lyrics_google">Translate and Romanize the way BitChord does: through Google in batches, no keys needed. Needs internet. Replaces the AI keys and the on-device pronunciation.</string>
+    <string name="lyrics_pronunciation_failed">Could not Romanize the lyrics. Check your internet connection.</string>
 
     <string-array name="pref_lyrics_translation_values" translatable="false">
         <item>auto</item>

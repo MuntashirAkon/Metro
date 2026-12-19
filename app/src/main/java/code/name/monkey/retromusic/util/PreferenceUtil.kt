@@ -681,6 +681,13 @@ object PreferenceUtil {
             putString(LYRICS_TRANSLATION_API_KEY, value.joinToString("\n"))
         }
 
+    /**
+     * Translate and Romanize through Google the way BitChord does (no keys, no on-device ICU),
+     * instead of the AI keys and ICU.
+     */
+    val lyricsGoogleMode: Boolean
+        get() = sharedPreferences.getBoolean(LYRICS_GOOGLE_MODE, false)
+
     /** The first saved key, or "" when there is none. */
     val lyricsTranslationApiKey: String
         get() = lyricsTranslationApiKeys.firstOrNull() ?: ""
