@@ -23,6 +23,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -55,6 +56,12 @@ object GoogleLyricsEngine {
     private const val MAX_BATCH_CHARS = 3_500
     private const val MAX_PARALLEL_REQUESTS = 2
 
+    /** Extra requests one song may spend on cutting damaged batches in two. */
+    private const val MAX_SPLIT_REQUESTS = 24
+
+    /** How long to leave Google alone after it said 429 twice, unless it says how long. */
+    private const val COOLDOWN_MS = 60_000L
+
     /** Bump when the way answers are made changes, so older saved ones are not shown again. */
     const val CACHE_TAG = "g1"
 
@@ -65,6 +72,10 @@ object GoogleLyricsEngine {
     /** The last reason a request failed, for the message shown to the person. */
     @Volatile
     var lastError: String = ""
+
+    /** Until when (uptime, ms) no request is made, after Google limited them. */
+    @Volatile
+    private var blockedUntil = 0L
 
     /** The Latin spelling of every line: [main] for the line, [background] for its backing vocals. */
     class Spelling(val main: List<String?>, val background: List<String?>)
@@ -88,7 +99,8 @@ object GoogleLyricsEngine {
         if (language.isBlank()) return null
         if (slots.isEmpty()) return List(lyrics.lines.size) { null }
         val batches = batchesOf(slots)
-        val answers = runBatches(batches) { requestSplitting(it, language, "auto", "t") }
+        val budget = AtomicInteger(MAX_SPLIT_REQUESTS)
+        val answers = runBatches(batches) { requestSplitting(it, language, "auto", "t", budget) }
         if (answers == null) {
             if (lastError.isBlank()) lastError = "Google did not answer"
             return null
@@ -169,7 +181,8 @@ object GoogleLyricsEngine {
             lastError = ""
             val slots = slotsOf(lyrics)
             if (slots.isEmpty() || !hasNonLatinLetters(slots)) return@withContext null
-            val answers = runBatches(batchesOf(slots)) { requestSplitting(it, "en", "auto", "rm") }
+            val budget = AtomicInteger(MAX_SPLIT_REQUESTS)
+            val answers = runBatches(batchesOf(slots)) { requestSplitting(it, "en", "auto", "rm", budget) }
             if (answers == null) {
                 if (lastError.isBlank()) lastError = "Google did not answer"
                 return@withContext null
@@ -214,7 +227,13 @@ object GoogleLyricsEngine {
      * long batch, Arabic included) the batch is cut in two and each half asked again, down to one
      * line, which carries no marker at all. A network failure is not retried this way.
      */
-    private fun requestSplitting(batch: Batch, target: String, source: String, mode: String): Answer? {
+    private fun requestSplitting(
+        batch: Batch,
+        target: String,
+        source: String,
+        mode: String,
+        budget: AtomicInteger
+    ): Answer? {
         val reply = requestBatch(batch, target, source, mode)
         if (reply.answer != null) return reply.answer
         if (!reply.badShape) return null
@@ -222,10 +241,15 @@ object GoogleLyricsEngine {
             lastError += "\nGoogle answered with an empty line"
             return null
         }
+        // Each cut is two more requests; a song that keeps breaking would get Google to refuse us
+        if (budget.addAndGet(-2) < 0) {
+            lastError += "\nGoogle kept answering with lost lines"
+            return null
+        }
         val middle = batch.slots.size / 2
         val halves = listOf(batch.slots.subList(0, middle), batch.slots.subList(middle, batch.slots.size))
         val answers = halves.map { half ->
-            requestSplitting(Batch(half, payloadOf(half)), target, source, mode) ?: return null
+            requestSplitting(Batch(half, payloadOf(half)), target, source, mode, budget) ?: return null
         }
         return Answer(
             answers.flatMap { it.parts },
@@ -306,6 +330,26 @@ object GoogleLyricsEngine {
     }
 
     private fun postForm(url: String, fields: List<Pair<String, String>>): String? {
+        val wait = blockedUntil - android.os.SystemClock.elapsedRealtime()
+        if (wait > 0) {
+            lastError += "\nGoogle is limiting requests, try again in ${(wait + 999) / 1000} s"
+            return null
+        }
+        // One polite second try when Google says 429, then leave it alone for a while
+        val first = postOnce(url, fields)
+        if (first.code != 429) return first.body
+        Thread.sleep(first.retryAfterMs.coerceIn(1_500L, 6_000L))
+        val second = postOnce(url, fields)
+        if (second.code != 429) return second.body
+        blockedUntil = android.os.SystemClock.elapsedRealtime() +
+            maxOf(COOLDOWN_MS, second.retryAfterMs)
+        lastError += "\nGoogle is limiting requests (429), try again in a minute"
+        return null
+    }
+
+    private class Posted(val body: String?, val code: Int, val retryAfterMs: Long = 0)
+
+    private fun postOnce(url: String, fields: List<Pair<String, String>>): Posted {
         val body = fields.joinToString("&") { (name, value) ->
             URLEncoder.encode(name, "UTF-8") + "=" + URLEncoder.encode(value, "UTF-8")
         }
@@ -320,15 +364,18 @@ object GoogleLyricsEngine {
             connection.setRequestProperty("Accept", "application/json")
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            if (code != 200) {
+            if (code == 429) {
+                val seconds = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: 0L
+                Posted(null, 429, seconds * 1000)
+            } else if (code != 200) {
                 lastError += "\nGoogle $code"
-                null
+                Posted(null, code)
             } else {
-                connection.inputStream.bufferedReader().use { it.readText() }
+                Posted(connection.inputStream.bufferedReader().use { it.readText() }, 200)
             }
         } catch (e: IOException) {
             lastError += "\n${e.javaClass.simpleName}"
-            null
+            Posted(null, -1)
         } finally {
             connection.disconnect()
         }
