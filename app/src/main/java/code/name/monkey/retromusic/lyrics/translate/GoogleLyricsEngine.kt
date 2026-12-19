@@ -88,7 +88,7 @@ object GoogleLyricsEngine {
         if (language.isBlank()) return null
         if (slots.isEmpty()) return List(lyrics.lines.size) { null }
         val batches = batchesOf(slots)
-        val answers = runBatches(batches) { requestBatch(it, language, "auto", "t") }
+        val answers = runBatches(batches) { requestSplitting(it, language, "auto", "t") }
         if (answers == null) {
             if (lastError.isBlank()) lastError = "Google did not answer"
             return null
@@ -119,6 +119,7 @@ object GoogleLyricsEngine {
         }
         // The song is already in this language: nothing to show
         if (sameLanguage(source, language)) return List(lyrics.lines.size) { null }
+        lastError = ""
 
         val main = arrayOfNulls<String>(lyrics.lines.size)
         val background = arrayOfNulls<String>(lyrics.lines.size)
@@ -168,7 +169,7 @@ object GoogleLyricsEngine {
             lastError = ""
             val slots = slotsOf(lyrics)
             if (slots.isEmpty() || !hasNonLatinLetters(slots)) return@withContext null
-            val answers = runBatches(batchesOf(slots)) { requestBatch(it, "en", "auto", "rm") }
+            val answers = runBatches(batchesOf(slots)) { requestSplitting(it, "en", "auto", "rm") }
             if (answers == null) {
                 if (lastError.isBlank()) lastError = "Google did not answer"
                 return@withContext null
@@ -205,8 +206,36 @@ object GoogleLyricsEngine {
         if (answers.any { it == null }) null else answers.filterNotNull()
     }
 
+    /** An answer, or why there is none: [badShape] means Google answered, but the lines are lost. */
+    private class Reply(val answer: Answer?, val badShape: Boolean = false)
+
+    /**
+     * Like [requestBatch], but when Google answers with the markers damaged (it sometimes does for a
+     * long batch, Arabic included) the batch is cut in two and each half asked again, down to one
+     * line, which carries no marker at all. A network failure is not retried this way.
+     */
+    private fun requestSplitting(batch: Batch, target: String, source: String, mode: String): Answer? {
+        val reply = requestBatch(batch, target, source, mode)
+        if (reply.answer != null) return reply.answer
+        if (!reply.badShape) return null
+        if (batch.slots.size < 2) {
+            lastError += "\nGoogle answered with an empty line"
+            return null
+        }
+        val middle = batch.slots.size / 2
+        val halves = listOf(batch.slots.subList(0, middle), batch.slots.subList(middle, batch.slots.size))
+        val answers = halves.map { half ->
+            requestSplitting(Batch(half, payloadOf(half)), target, source, mode) ?: return null
+        }
+        return Answer(
+            answers.flatMap { it.parts },
+            answers.map { it.sourceLanguage }.firstOrNull { it.isNotBlank() }.orEmpty(),
+            answers.sumOf { it.weight }
+        )
+    }
+
     /** [mode] is Google's dt: "t" for the translation, "rm" for the source's Latin spelling. */
-    private fun requestBatch(batch: Batch, target: String, source: String, mode: String): Answer? {
+    private fun requestBatch(batch: Batch, target: String, source: String, mode: String): Reply {
         val response = postForm(
             ENDPOINT,
             listOf(
@@ -216,7 +245,7 @@ object GoogleLyricsEngine {
                 "dt" to mode,
                 "q" to batch.payload
             )
-        ) ?: return null
+        ) ?: return Reply(null)
         return try {
             val root = JSONArray(response)
             val segments = root.getJSONArray(0)
@@ -228,16 +257,15 @@ object GoogleLyricsEngine {
             }
             val detected = if (root.isNull(2)) "" else root.getString(2)
             val parts = splitMarked(body.toString())
-            if (mode == "rm" && detected.isBlank()) return null
-            if (parts.size != batch.slots.size || parts.any { it.isBlank() }) {
-                lastError += "\nGoogle answered with the wrong number of lines"
-                return null
-            }
-            Answer(parts, detected, batch.payload.length)
+            if (mode == "rm" && detected.isBlank()) return Reply(null)
+            // A lone line has no marker to lose, and may come back empty (a Latin line, for Romanize)
+            val lost = parts.size != batch.slots.size ||
+                (batch.slots.size > 1 && parts.any { it.isBlank() })
+            if (lost) Reply(null, badShape = true) else Reply(Answer(parts, detected, batch.payload.length))
         } catch (e: Exception) {
             Log.w(TAG, "Unreadable answer", e)
             lastError += "\nUnreadable answer from Google"
-            null
+            Reply(null)
         }
     }
 
@@ -250,7 +278,7 @@ object GoogleLyricsEngine {
         if (source.isBlank() || source == "en") return null
         val answers = runBatches(batches) { batch ->
             val native = requestNativeScript(batch.payload, source) ?: return@runBatches null
-            requestBatch(Batch(batch.slots, native), target, source, "t")
+            requestBatch(Batch(batch.slots, native), target, source, "t").answer
         }
         return answers?.flatMap { it.parts }
     }
