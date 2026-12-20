@@ -31,10 +31,10 @@ import kotlin.math.pow
 /**
  * The effects panel of the Blur player (the middle button of the bottom row): two big squares
  * (empty for now), a choice between Original / Slowed + Reverb / Speed Up, and the sliders for
- * speed, pitch, reverb and 8D.
+ * speed, pitch, reverb, echo and 8D.
  *
- * Speed and pitch go to the player's playback settings the moment they change. Reverb and 8D are
- * kept (so they come back as they were left) but do not change the sound yet.
+ * Speed and pitch go to the player's playback settings the moment they change. Reverb, echo and 8D
+ * are kept (so they come back as they were left) and change the sound as they move.
  */
 class EffectsPanelView @JvmOverloads constructor(
     context: Context,
@@ -47,7 +47,8 @@ class EffectsPanelView @JvmOverloads constructor(
         val speed: Float,
         val semitones: Float,
         val reverb: Float,
-        val eightD: Float
+        val eightD: Float,
+        val echo: Float = 0f
     )
 
     private class Row(
@@ -64,6 +65,7 @@ class EffectsPanelView @JvmOverloads constructor(
     private val pitch: Row
     private val reverb: Row
     private val eightD: Row
+    private val echo: Row
     private val presets: List<Preset>
 
     init {
@@ -79,6 +81,9 @@ class EffectsPanelView @JvmOverloads constructor(
         ) { PreferenceUtil.playbackPitch = 2f.pow(it / 12f) }
         reverb = addRow(rows, R.string.effects_reverb, 0f, 100f, 1f, 0f, ::percent) {
             PreferenceUtil.effectReverb = it.toInt()
+        }
+        echo = addRow(rows, R.string.effects_echo, 0f, 100f, 1f, 0f, ::percent) {
+            PreferenceUtil.effectEcho = it.toInt()
         }
         eightD = addRow(rows, R.string.effects_8d, 0f, 100f, 1f, 0f, ::percent) {
             PreferenceUtil.effectEightD = it.toInt()
@@ -139,7 +144,7 @@ class EffectsPanelView @JvmOverloads constructor(
     private fun choose(preset: Preset) {
         listOf(
             speed to preset.speed, pitch to preset.semitones,
-            reverb to preset.reverb, eightD to preset.eightD
+            reverb to preset.reverb, echo to preset.echo, eightD to preset.eightD
         ).forEach { (row, value) ->
             row.slider.value = value
             apply(row, row.slider.value, true)
@@ -152,8 +157,9 @@ class EffectsPanelView @JvmOverloads constructor(
         speed.slider.value = PreferenceUtil.playbackSpeed
         pitch.slider.value = semitones
         reverb.slider.value = PreferenceUtil.effectReverb.toFloat()
+        echo.slider.value = PreferenceUtil.effectEcho.toFloat()
         eightD.slider.value = PreferenceUtil.effectEightD.toFloat()
-        listOf(speed, pitch, reverb, eightD).forEach { it.value.text = it.format(it.slider.value) }
+        listOf(speed, pitch, reverb, echo, eightD).forEach { it.value.text = it.format(it.slider.value) }
         markPreset()
     }
 
@@ -163,6 +169,7 @@ class EffectsPanelView @JvmOverloads constructor(
             val on = abs(speed.slider.value - p.speed) < 0.011f &&
                 abs(pitch.slider.value - p.semitones) < 0.11f &&
                 abs(reverb.slider.value - p.reverb) < 0.5f &&
+                abs(echo.slider.value - p.echo) < 0.5f &&
                 abs(eightD.slider.value - p.eightD) < 0.5f
             p.view.setBackgroundResource(if (on) R.drawable.bg_effects_pill_selected else 0)
         }
