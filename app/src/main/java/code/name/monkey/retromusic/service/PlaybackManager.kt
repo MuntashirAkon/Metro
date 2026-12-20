@@ -67,7 +67,7 @@ class PlaybackManager(val context: Context) {
                 openAudioEffectSession()
                 if (playbackLocation == PlaybackLocation.LOCAL) {
                     val engine = engine
-                    if (engine is CrossFadePlayer) {
+                    if (engine is ExoMixPlayer) {
                         if (!engine.isCrossFading) {
                             AudioFader.startFadeAnimator(playback!!, true)
                         }
@@ -129,12 +129,12 @@ class PlaybackManager(val context: Context) {
             playback = null
             playback = KaraokePlayback(context, ExoPlayback(context))
             return true
-        } else if (engine !is CrossFadePlayer && needsCrossFade) {
+        } else if (engine !is ExoMixPlayer && needsCrossFade) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
-            playback = KaraokePlayback(context, CrossFadePlayer(context))
+            playback = KaraokePlayback(context, ExoMixPlayer(context))
             return true
         }
         return false
@@ -184,7 +184,7 @@ class PlaybackManager(val context: Context) {
     private fun createLocalPlayback(): Playback {
         // Set the ExoPlayer engine when Crossfade and Auto Mix are both off
         val engine = if (PreferenceUtil.needsCrossFadePlayer) {
-            CrossFadePlayer(context)
+            ExoMixPlayer(context)
         } else {
             ExoPlayback(context)
         }

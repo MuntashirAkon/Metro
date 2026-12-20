@@ -16,6 +16,8 @@ class LevelWindow(
     val rms: FloatArray,
     /** RMS below about 150 Hz (kick and bass), one per frame. */
     val bass: FloatArray,
+    /** Tempo and beat positions, when the analysis found a clear beat. */
+    val beats: BeatGrid? = null,
 ) {
     val endMs: Long get() = startMs + rms.size * FRAME_MS
 
@@ -52,6 +54,14 @@ data class MixPlan(
     val bassSwap: Boolean,
     /** The outgoing song is dying down by itself, so it is not turned down as well. */
     val holdOutgoing: Boolean = false,
+    /**
+     * How much faster the incoming song plays during the mix so that its beat matches the
+     * outgoing one (1 = untouched). It eases back to normal once the mix is over.
+     */
+    val tempo: Float = 1f,
+    /** Both set: the two songs are beat-matched and the mix is lined up on the beats. */
+    val outBeats: BeatGrid? = null,
+    val inBeats: BeatGrid? = null,
 )
 
 object AutoMixPlanner {
@@ -75,6 +85,16 @@ object AutoMixPlanner {
 
     /** A song shorter than this would spend too much of itself being mixed. */
     private const val MIN_DURATION_MS = 45_000L
+
+    /** Lowest [BeatGrid.confidence] for a mix to be lined up on the beats. */
+    private const val MIN_BEAT_CONFIDENCE = 2.2f
+
+    /** The incoming song is not sped up or slowed down by more than this. */
+    private const val MAX_TEMPO_CHANGE = 0.08
+
+    private const val SHORT_OUTRO_MS = 4_000L
+    private const val MIN_BEAT_FADE_MS = 4_000.0
+    private const val MAX_BEAT_FADE_MS = 12_000.0
 
     /** Below this share of a song's loudest part is silence: about -40 dB. */
     private const val SILENCE_RATIO = 0.01f
@@ -120,8 +140,60 @@ object AutoMixPlanner {
         val startMs = (endMs - fadeMs).coerceAtLeast(0)
         val holdOutgoing = outroMs != null && outroMs >= FADE_OUT_MS
 
-        // Cutting the bass with the phone's equalizer is clearly audible, so only on request.
-        return MixPlan(startMs, fadeMs, cueMs, mode == AutoMixMode.BASS_SWAP, holdOutgoing)
+        val basic = MixPlan(startMs, fadeMs, cueMs, mode == AutoMixMode.BASS_SWAP, holdOutgoing)
+        return beatPlan(mode, outgoingDurationMs, endMs, cueMs, outroMs, holdOutgoing, outgoing, incoming)
+            ?: basic
+    }
+
+    /**
+     * A mix lined up on the beats: the incoming song is sped up or slowed down a little so that
+     * its tempo equals the outgoing one's, the mix lasts a whole number of beats and starts on a
+     * beat of the outgoing song, at a beat of the incoming one. Null when either song has no
+     * clear beat or the tempos are too far apart.
+     */
+    private fun beatPlan(
+        mode: AutoMixMode,
+        outgoingDurationMs: Long,
+        endMs: Long,
+        cueMs: Long,
+        outroMs: Long?,
+        holdOutgoing: Boolean,
+        outgoing: TrackProfile?,
+        incoming: TrackProfile?,
+    ): MixPlan? {
+        val outBeats = outgoing?.tail?.beats ?: return null
+        val inBeats = incoming?.head?.beats ?: return null
+        if (outBeats.confidence < MIN_BEAT_CONFIDENCE || inBeats.confidence < MIN_BEAT_CONFIDENCE) return null
+
+        // The speed the incoming song needs so that its beat falls where the outgoing one's does.
+        // A song at half or double the tempo is matched on every second (or every) beat.
+        var tempo = inBeats.periodMs / outBeats.periodMs
+        while (tempo > 1.45) tempo /= 2.0
+        while (tempo < 0.69) tempo *= 2.0
+        if (Math.abs(tempo - 1.0) > MAX_TEMPO_CHANGE) return null
+
+        // A whole number of beats, as long as the situation calls for.
+        var beats = if (mode == AutoMixMode.AUTO && (outroMs == null || outroMs < SHORT_OUTRO_MS)) 8 else 16
+        while (beats > 4 && beats * outBeats.periodMs > MAX_BEAT_FADE_MS) beats /= 2
+        while (beats < 32 && beats * outBeats.periodMs < MIN_BEAT_FADE_MS) beats *= 2
+        val fadeMs = beats * outBeats.periodMs
+
+        var startMs = outBeats.nearestBeat(endMs - fadeMs)
+        while (startMs + fadeMs > outgoingDurationMs && startMs > 0) startMs -= outBeats.periodMs
+        if (startMs < 0) return null
+
+        val cue = inBeats.beatAtOrAfter(cueMs.toDouble()).coerceAtLeast(0.0)
+        return MixPlan(
+            startMs = startMs.toLong(),
+            fadeMs = fadeMs.toLong(),
+            cueMs = cue.toLong(),
+            // Kicks line up now, and the bass is handed over so two of them never add up.
+            bassSwap = mode != AutoMixMode.BLEND,
+            holdOutgoing = holdOutgoing,
+            tempo = tempo.toFloat(),
+            outBeats = outBeats,
+            inBeats = inBeats,
+        )
     }
 
     /** Volume of the two songs at [progress] (0..1): constant power, no dip in the middle. */

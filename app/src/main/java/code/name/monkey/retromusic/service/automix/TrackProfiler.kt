@@ -27,6 +27,8 @@ object TrackProfiler {
     private const val HEAD_US = 20_000_000L
     private const val TAIL_US = 30_000_000L
     private const val BASS_CUTOFF_HZ = 150.0
+    private const val KICK_CUTOFF_HZ = 120.0
+    private const val HI_CUTOFF_HZ = 1_500.0
     private const val TIMEOUT_US = 10_000L
 
     private val cache = LruCache<String, TrackProfile>(60)
@@ -106,6 +108,15 @@ object TrackProfiler {
         val bassSquares = DoubleArray(frames)
         val counts = IntArray(frames)
 
+        // For the beat finder: a finer clock, and the kick and the snare/hats kept apart.
+        val hops = ((toUs - fromUs) / 1000 / BeatAnalyzer.HOP_MS).toInt() + 2
+        val hopLowSq = DoubleArray(hops)
+        val hopHiSq = DoubleArray(hops)
+        val hopCounts = IntArray(hops)
+        var kick1 = 0.0
+        var kick2 = 0.0
+        var midLow = 0.0
+
         var rate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var isFloat = false
@@ -149,6 +160,8 @@ object TrackProfiler {
                 val samples = (floats?.remaining() ?: shorts!!.remaining()) / channels
                 // One-pole low-pass, enough to tell how much kick and bass there is.
                 val alpha = 1.0 - exp(-2.0 * Math.PI * BASS_CUTOFF_HZ / rate)
+                val kickAlpha = 1.0 - exp(-2.0 * Math.PI * KICK_CUTOFF_HZ / rate)
+                val hiAlpha = 1.0 - exp(-2.0 * Math.PI * HI_CUTOFF_HZ / rate)
                 for (i in 0 until samples) {
                     var mono = 0.0
                     for (c in 0 until channels) {
@@ -156,9 +169,19 @@ object TrackProfiler {
                     }
                     mono /= channels
                     low += alpha * (mono - low)
+                    kick1 += kickAlpha * (mono - kick1)
+                    kick2 += kickAlpha * (kick1 - kick2)
+                    midLow += hiAlpha * (mono - midLow)
                     val timeUs = info.presentationTimeUs + i * 1_000_000L / rate
                     if (timeUs < fromUs || timeUs >= toUs) continue
                     val frame = ((timeUs - fromUs) / 1000 / LevelWindow.FRAME_MS).toInt()
+                    val hop = ((timeUs - fromUs) / (BeatAnalyzer.HOP_MS * 1000L)).toInt()
+                    if (hop in 0 until hops) {
+                        val high = mono - midLow
+                        hopLowSq[hop] += kick2 * kick2
+                        hopHiSq[hop] += high * high
+                        hopCounts[hop]++
+                    }
                     squares[frame] += mono * mono
                     bassSquares[frame] += low * low
                     counts[frame]++
@@ -175,6 +198,15 @@ object TrackProfiler {
         fun level(sums: DoubleArray) = FloatArray(used) {
             if (counts[it] == 0) 0f else sqrt(sums[it] / counts[it]).toFloat()
         }
-        return LevelWindow(fromUs / 1000, level(squares), level(bassSquares))
+        val beats = try {
+            BeatAnalyzer.analyze(fromUs / 1000, hopLowSq, hopHiSq, hopCounts)
+        } catch (e: Exception) {
+            Log.w(TAG, "Beat analysis failed", e)
+            null
+        }
+        if (beats != null) {
+            Log.d(TAG, "beats: %.1f bpm, confidence %.1f".format(beats.bpm, beats.confidence))
+        }
+        return LevelWindow(fromUs / 1000, level(squares), level(bassSquares), beats)
     }
 }

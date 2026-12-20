@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import code.name.monkey.retromusic.service.SpatialFx
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.exp
 
 /**
  * Software Reverb, Echo and 8D for the ExoPlayer engine. It works on the decoded PCM itself, so it
@@ -37,10 +38,23 @@ class FxAudioProcessor : BaseAudioProcessor() {
     private var gainL = 1f
     private var gainR = 1f
 
+    /**
+     * Bass handover for Auto Mix: 1 leaves the sound alone, 0 takes most of the low end out. Done
+     * here, in software, so it does not depend on the phone's equalizer.
+     */
+    @Volatile
+    var bassLevel = 1f
+
+    private var bassAlpha = 0.02f
+    private var lowL = 0f
+    private var lowR = 0f
+    private var cutNow = 0f
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         sampleRate = inputAudioFormat.sampleRate
         channels = inputAudioFormat.channelCount
         process = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && channels in 1..2
+        bassAlpha = (1.0 - exp(-2.0 * Math.PI * BASS_SPLIT_HZ / sampleRate)).toFloat()
         buildState()
         return inputAudioFormat
     }
@@ -63,6 +77,9 @@ class FxAudioProcessor : BaseAudioProcessor() {
         if (process) buildState()
         gainL = 1f
         gainR = 1f
+        lowL = 0f
+        lowR = 0f
+        cutNow = 0f
     }
 
     override fun onReset() {
@@ -111,9 +128,24 @@ class FxAudioProcessor : BaseAudioProcessor() {
         val echoMix = echoAmt * 0.7f
         val echoFeedback = 0.3f + echoAmt * 0.3f
 
+        val cutTarget = (1f - bassLevel).coerceIn(0f, 1f) * BASS_CUT_MAX
+        val doCut = cutTarget > 0f || cutNow > 0f
+        val cutStep = (cutTarget - cutNow) / frames
+
         for (i in 0 until frames) {
             var l = input.getShort() / 32768f
             var r = if (stereo) input.getShort() / 32768f else l
+            if (doCut) {
+                cutNow += cutStep
+                lowL += bassAlpha * (l - lowL)
+                l -= cutNow * lowL
+                if (stereo) {
+                    lowR += bassAlpha * (r - lowR)
+                    r -= cutNow * lowR
+                } else {
+                    r = l
+                }
+            }
             val inL = l
             val inR = r
 
@@ -194,5 +226,8 @@ class FxAudioProcessor : BaseAudioProcessor() {
         const val ROOM_FEEDBACK = 0.28f * 0.9f + 0.7f
         const val DAMP = 0.3f * 0.4f
         const val ECHO_MS = 380f
+
+        const val BASS_SPLIT_HZ = 150.0
+        const val BASS_CUT_MAX = 0.9f
     }
 }

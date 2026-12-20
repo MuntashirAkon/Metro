@@ -99,6 +99,7 @@ class ExoPlayback(context: Context) : LocalPlayback(context) {
 
                     Player.STATE_ENDED -> {
                         if (isInitialized) {
+                            player.playWhenReady = false
                             isInitialized = false
                             callbacks?.onTrackEnded()
                         }
@@ -155,6 +156,7 @@ class ExoPlayback(context: Context) : LocalPlayback(context) {
         onMain(Unit) {
             isInitialized = false
             pendingCompletion = completion
+            player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
             player.setMediaItem(mediaItem(song.uri.toString()))
