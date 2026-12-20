@@ -13,6 +13,7 @@
  */
 package code.name.monkey.retromusic.views
 
+import kotlin.math.abs
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -89,23 +90,42 @@ class EffectSliderView @JvmOverloads constructor(
         }
     }
 
+    private var downX = 0f
+    private var downY = 0f
+    private var dragging = false
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(true)
+                // Not yet known whether this is a slide of the slider or a scroll of the list
+                downX = event.x
+                downY = event.y
+                dragging = false
                 isPressed = true
-                update(event.x, false)
             }
-            MotionEvent.ACTION_MOVE -> update(event.x, false)
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) {
+                    val dx = abs(event.x - downX)
+                    val dy = abs(event.y - downY)
+                    if (dx > slop && dx >= dy) {
+                        dragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                }
+                if (dragging) update(event.x, false)
+            }
             MotionEvent.ACTION_UP -> {
                 update(event.x, true)
                 isPressed = false
+                dragging = false
                 performClick()
             }
             MotionEvent.ACTION_CANCEL -> {
                 isPressed = false
-                onChange?.invoke(value, true)
+                if (dragging) onChange?.invoke(value, true)
+                dragging = false
             }
         }
         return true

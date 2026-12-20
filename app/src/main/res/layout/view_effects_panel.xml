@@ -54,12 +54,22 @@
             android:text="@string/effects_speed_up" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/effectsRows"
+    <!-- Four sliders show; the fifth (Echo) is under them and comes up when the list is dragged -->
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="226dp"
         android:layout_marginTop="10dp"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:orientation="vertical" />
+        android:fadingEdgeLength="22dp"
+        android:overScrollMode="never"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/effectsRows"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp" />
+    </ScrollView>
 </merge>

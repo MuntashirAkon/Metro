@@ -426,6 +426,29 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         val menu = _binding?.playerToolbar?.menu
         menu?.findItem(R.id.action_toggle_lyrics)?.isChecked = which == Panel.LYRICS
         menu?.findItem(R.id.action_equalizer)?.isChecked = which == Panel.EFFECTS
+        markToolbarButton(R.id.action_toggle_lyrics, which == Panel.LYRICS)
+        markToolbarButton(R.id.action_equalizer, which == Panel.EFFECTS)
+        markToolbarButton(R.id.now_playing, which == Panel.QUEUE)
+    }
+
+    /** The open panel's button gets a soft round highlight behind it, as in Apple Music. */
+    private fun markToolbarButton(id: Int, on: Boolean) {
+        val view = _binding?.playerToolbar?.findViewById<View>(id) ?: return
+        view.post {
+            val d = resources.displayMetrics.density
+            val oval = { android.graphics.drawable.ShapeDrawable(android.graphics.drawable.shapes.OvalShape()) }
+            if (on) {
+                val fill = oval().apply { paint.color = 0x4DFFFFFF }
+                val size = (46 * d).toInt()
+                val h = ((view.width - size) / 2).coerceAtLeast(0)
+                val v = ((view.height - size) / 2).coerceAtLeast(0)
+                view.background = android.graphics.drawable.InsetDrawable(fill, h, v, h, v)
+            } else {
+                view.background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, oval()
+                )
+            }
+        }
     }
 
     // Queue <-> lyrics while the panel stays open: only the content cross-fades

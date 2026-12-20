@@ -82,11 +82,11 @@ class EffectsPanelView @JvmOverloads constructor(
         reverb = addRow(rows, R.string.effects_reverb, 0f, 100f, 1f, 0f, ::percent) {
             PreferenceUtil.effectReverb = it.toInt()
         }
-        echo = addRow(rows, R.string.effects_echo, 0f, 100f, 1f, 0f, ::percent) {
-            PreferenceUtil.effectEcho = it.toInt()
-        }
         eightD = addRow(rows, R.string.effects_8d, 0f, 100f, 1f, 0f, ::percent) {
             PreferenceUtil.effectEightD = it.toInt()
+        }
+        echo = addRow(rows, R.string.effects_echo, 0f, 100f, 1f, 0f, ::percent) {
+            PreferenceUtil.effectEcho = it.toInt()
         }
 
         // Pitch follows speed (a record played slower or faster), the way these edits are made
