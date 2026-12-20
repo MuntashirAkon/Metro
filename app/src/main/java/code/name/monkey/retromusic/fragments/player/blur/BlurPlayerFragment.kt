@@ -431,8 +431,6 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         markToolbarButton(R.id.now_playing, which == Panel.QUEUE)
     }
 
-    private val toolbarIcons = HashMap<Int, android.graphics.drawable.Drawable?>()
-
     /** A picture the toolbar tinting leaves alone (it would paint plate and icon one colour). */
     private class FixedIcon(res: android.content.res.Resources, bitmap: android.graphics.Bitmap) :
         android.graphics.drawable.BitmapDrawable(res, bitmap) {
