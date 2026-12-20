@@ -1006,7 +1006,9 @@ class AppleLyricsView @JvmOverloads constructor(
             translationPaint.textSize = emSize * SUB_TEXT_EM
             translationPaint.shader = null
             translationPaint.color = withAlpha(row.dim + 0.2f * row.activation)
+            translationPaint.isLinearText = true
             it.draw(canvas)
+            translationPaint.isLinearText = false
             canvas.restore()
         }
         canvas.restore()
@@ -1028,7 +1030,11 @@ class AppleLyricsView @JvmOverloads constructor(
         // Line-timed lyrics, and rows at rest, are a single colour
         if (block.pieces.isEmpty() || activation <= 0f) {
             paint.color = if (block.pieces.isEmpty()) lit else unlit
+            // Text drawn as text under a changing scale is re-hinted at every size and the
+            // lines seem to shake; unhinted (linear) text scales smoothly
+            paint.isLinearText = true
             block.layout.draw(canvas)
+            paint.isLinearText = false
             return
         }
 
