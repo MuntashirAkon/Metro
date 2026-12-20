@@ -24,7 +24,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -56,9 +55,6 @@ object GoogleLyricsEngine {
     private const val INPUT_TOOLS_ENDPOINT = "https://inputtools.google.com/request"
     private const val MAX_BATCH_CHARS = 3_500
     private const val MAX_PARALLEL_REQUESTS = 2
-
-    /** Extra requests one song may spend on cutting damaged batches in two. */
-    private const val MAX_SPLIT_REQUESTS = 24
 
     /** How long to leave Google alone after it said 429 twice, unless it says how long. */
     private const val COOLDOWN_MS = 60_000L
@@ -113,8 +109,7 @@ object GoogleLyricsEngine {
         if (language.isBlank()) return null
         if (slots.isEmpty()) return List(lyrics.lines.size) { null }
         val batches = batchesOf(slots)
-        val budget = AtomicInteger(MAX_SPLIT_REQUESTS)
-        val answers = runBatches(batches) { requestSplitting(it, language, "auto", "t", budget) }
+        val answers = runBatches(batches) { requestSplitting(it, language, "auto", "t") }
         if (answers == null) {
             if (lastError.isBlank()) lastError = "Google did not answer"
             return null
@@ -195,8 +190,7 @@ object GoogleLyricsEngine {
             lastError = ""
             val slots = slotsOf(lyrics)
             if (slots.isEmpty() || !hasNonLatinLetters(slots)) return@withContext null
-            val budget = AtomicInteger(MAX_SPLIT_REQUESTS)
-            val answers = runBatches(batchesOf(slots)) { requestSplitting(it, "en", "auto", "rm", budget) }
+                val answers = runBatches(batchesOf(slots)) { requestSplitting(it, "en", "auto", "rm") }
             if (answers == null) {
                 if (lastError.isBlank()) lastError = "Google did not answer"
                 return@withContext null
@@ -237,50 +231,32 @@ object GoogleLyricsEngine {
     private class Reply(val answer: Answer?, val badShape: Boolean = false)
 
     /**
-     * One batch, asked in the way that worked for this language (see [plainWorks]); when Google
-     * answers but the lines are lost, the other way; and when that fails too, the batch is cut in
-     * two and each half asked again, down to one line, which needs no separator at all. A network
-     * failure is not retried this way.
+     * One batch, in one request: asked in the way that worked for this language (see [plainWorks]).
+     * When Google answers but the lines are lost, the other way is tried once. A batch is never cut
+     * into smaller ones: that sent a burst of requests and got Google to refuse them. A batch that
+     * fails both ways fails the song, and the error shows a sample of the answer.
      */
     private fun requestSplitting(
         batch: Batch,
         target: String,
         source: String,
-        mode: String,
-        budget: AtomicInteger
+        mode: String
     ): Answer? {
         val key = canonicalLanguage(target)
         val plainFirst = plainWorks[key] ?: (key in rightToLeft)
         val first = requestBatch(batch, target, source, mode, plainFirst)
         if (first.answer != null) return first.answer
-        if (!first.badShape) return null
-        if (batch.slots.size < 2) {
-            lastError += "\nGoogle answered with an empty line\n$lastShapeSample"
+        if (!first.badShape || batch.slots.size < 2) {
+            if (first.badShape) lastError += "\nGoogle answered with an empty line\n$lastShapeSample"
             return null
         }
-        // Each further request counts: a song that keeps breaking would get Google to refuse us
-        if (budget.decrementAndGet() >= 0) {
-            val other = requestBatch(batch, target, source, mode, !plainFirst)
-            if (other.answer != null) {
-                plainWorks[key] = !plainFirst
-                return other.answer
-            }
-            if (!other.badShape) return null
+        val other = requestBatch(batch, target, source, mode, !plainFirst)
+        if (other.answer != null) {
+            plainWorks[key] = !plainFirst
+            return other.answer
         }
-        if (budget.addAndGet(-2) < 0) {
-            lastError += "\nGoogle kept answering with lost lines\n$lastShapeSample"
-            return null
-        }
-        val middle = batch.slots.size / 2
-        val halves = listOf(batch.slots.subList(0, middle), batch.slots.subList(middle, batch.slots.size))
-        val answers = halves.map { half ->
-            requestSplitting(Batch(half, payloadOf(half)), target, source, mode, budget) ?: return null
-        }
-        return Answer(
-            answers.flatMap { it.parts },
-            answers.map { it.sourceLanguage }.firstOrNull { it.isNotBlank() }.orEmpty(),
-            answers.sumOf { it.weight }
-        )
+        if (other.badShape) lastError += "\nGoogle answered with lost lines\n$lastShapeSample"
+        return null
     }
 
     /** [mode] is Google's dt: "t" for the translation, "rm" for the source's Latin spelling. */
