@@ -7,6 +7,7 @@
     <string name="effects_pitch">Pitch</string>
     <string name="effects_reverb">Reverb</string>
     <string name="effects_8d">8D</string>
+    <string name="effects_echo">Echo</string>
     <string name="effects_reset">Reset</string>
     <string name="effects_off">Off</string>
     <string name="effects_reverb_unsupported">Reverb isn\'t available on this device</string>
