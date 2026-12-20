@@ -485,7 +485,12 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
                 )
             )
         }
+        // A little smaller than the plain icon, so it sits comfortably on the plate
+        val k = 0.88f
+        canvas.save()
+        canvas.scale(k, k, plate / 2f, plate / 2f)
         canvas.drawBitmap(glyph, (plate - glyphW) / 2f, (plate - glyphH) / 2f, white)
+        canvas.restore()
         return FixedIcon(resources, out)
     }
 

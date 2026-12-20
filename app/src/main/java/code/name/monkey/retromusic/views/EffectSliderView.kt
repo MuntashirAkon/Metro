@@ -71,7 +71,7 @@ class EffectSliderView @JvmOverloads constructor(
         val cy = height / 2f
         rect.set(0f, cy - trackHeight / 2, width.toFloat(), cy + trackHeight / 2)
         canvas.drawRoundRect(rect, trackHeight / 2, trackHeight / 2, trackPaint)
-        val grow = if (isPressed) 2 * d else 0f
+        val grow = if (touching) 2 * d else 0f
         val cx = thumbWidth / 2 + fraction() * (width - thumbWidth).coerceAtLeast(0f)
         rect.set(
             cx - thumbWidth / 2 - grow, cy - thumbHeight / 2 - grow / 2,
@@ -93,6 +93,9 @@ class EffectSliderView @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+
+    /** Own finger on this slider. The view's pressed state is not used: a parent hands it down on any touch. */
+    private var touching = false
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -103,7 +106,8 @@ class EffectSliderView @JvmOverloads constructor(
                 downX = event.x
                 downY = event.y
                 dragging = false
-                isPressed = true
+                touching = true
+                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!dragging) {
@@ -118,12 +122,14 @@ class EffectSliderView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 update(event.x, true)
-                isPressed = false
+                touching = false
+                invalidate()
                 dragging = false
                 performClick()
             }
             MotionEvent.ACTION_CANCEL -> {
-                isPressed = false
+                touching = false
+                invalidate()
                 if (dragging) onChange?.invoke(value, true)
                 dragging = false
             }
