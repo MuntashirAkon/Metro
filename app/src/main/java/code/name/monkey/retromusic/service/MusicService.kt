@@ -642,10 +642,11 @@ class MusicService : MediaBrowserServiceCompat(),
                 playbackManager.setPlaybackSpeedPitch(playbackSpeed, playbackPitch)
             }
 
-            EFFECT_REVERB, EFFECT_EIGHT_D -> {
+            EFFECT_REVERB, EFFECT_EIGHT_D, EFFECT_ECHO -> {
                 SpatialFx.setLevels(
                     code.name.monkey.retromusic.util.PreferenceUtil.effectReverb,
-                    code.name.monkey.retromusic.util.PreferenceUtil.effectEightD
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectEightD,
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectEcho
                 )
             }
 
