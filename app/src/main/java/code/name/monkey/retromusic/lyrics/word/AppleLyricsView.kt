@@ -245,6 +245,9 @@ class AppleLyricsView @JvmOverloads constructor(
         var maskScale = 1f
     }
 
+    /** A whole text layout rendered once as coverage, [scale] times larger than it is shown. */
+    private class FlatMask(val bitmap: Bitmap, val scale: Float, val pad: Float)
+
     private class Block(
         val layout: StaticLayout,
         val paint: TextPaint,
@@ -253,6 +256,10 @@ class AppleLyricsView @JvmOverloads constructor(
     ) {
         var hasMasks = false
         var masksReady = false
+
+        /** Line-timed text (no pieces) is drawn from this picture, like the pieces are. */
+        var flat: FlatMask? = null
+        var flatTried = false
     }
 
     private class Row(
@@ -269,6 +276,8 @@ class AppleLyricsView @JvmOverloads constructor(
         var activation = 0f
         var scale = 1f
         var dim = 0.33f
+        var translationFlat: FlatMask? = null
+        var translationTried = false
     }
 
     // ---------------------------------------------------------------------------------------
@@ -908,9 +917,11 @@ class AppleLyricsView @JvmOverloads constructor(
             val row = rows[i]
             if ((i >= nextTarget - 1 && i <= nextTarget + 2) || row.activation > 0f) {
                 budget = warmMasks(row.main, budget)
+                budget = warmFlat(row, budget)
                 row.pronunciation?.let { budget = warmMasks(it, budget) }
                 row.background?.let { budget = warmMasks(it, budget) }
             } else {
+                releaseFlat(row)
                 if (row.main.hasMasks) releaseMasks(row.main)
                 row.pronunciation?.let { if (it.hasMasks) releaseMasks(it) }
                 row.background?.let { if (it.hasMasks) releaseMasks(it) }
@@ -1006,9 +1017,14 @@ class AppleLyricsView @JvmOverloads constructor(
             translationPaint.textSize = emSize * SUB_TEXT_EM
             translationPaint.shader = null
             translationPaint.color = withAlpha(row.dim + 0.2f * row.activation)
-            translationPaint.isLinearText = true
-            it.draw(canvas)
-            translationPaint.isLinearText = false
+            val flat = row.translationFlat
+            if (flat != null) {
+                drawFlat(canvas, flat, translationPaint.color)
+            } else {
+                translationPaint.isLinearText = true
+                it.draw(canvas)
+                translationPaint.isLinearText = false
+            }
             canvas.restore()
         }
         canvas.restore()
@@ -1030,8 +1046,13 @@ class AppleLyricsView @JvmOverloads constructor(
         // Line-timed lyrics, and rows at rest, are a single colour
         if (block.pieces.isEmpty() || activation <= 0f) {
             paint.color = if (block.pieces.isEmpty()) lit else unlit
-            // Text drawn as text under a changing scale is re-hinted at every size and the
-            // lines seem to shake; unhinted (linear) text scales smoothly
+            val flat = if (block.pieces.isEmpty()) block.flat else null
+            if (flat != null) {
+                drawFlat(canvas, flat, paint.color)
+                return
+            }
+            // Not made yet: text drawn as text under a changing scale is re-hinted at every
+            // size, so it is drawn unhinted (linear) meanwhile
             paint.isLinearText = true
             block.layout.draw(canvas)
             paint.isLinearText = false
@@ -1199,6 +1220,68 @@ class AppleLyricsView @JvmOverloads constructor(
     private fun ensureMask(block: Block, piece: Piece): Bitmap? {
         if (piece.mask == null && !piece.maskTried) buildMask(block, piece)
         return piece.mask
+    }
+
+    private fun drawFlat(canvas: Canvas, flat: FlatMask, color: Int) {
+        bitmapPaint.shader = null
+        bitmapPaint.color = color
+        canvas.save()
+        canvas.translate(-flat.pad / flat.scale, -flat.pad / flat.scale)
+        canvas.scale(1f / flat.scale, 1f / flat.scale)
+        canvas.drawBitmap(flat.bitmap, 0f, 0f, bitmapPaint)
+        canvas.restore()
+    }
+
+    /** Renders [layout] once as coverage; null when it is too big or memory is short. */
+    private fun flatMaskOf(layout: StaticLayout, paint: TextPaint): FlatMask? {
+        // Drawn at its size at rest, where it spends most of the time; the 3% of the active size is
+        // a small enlargement
+        val scale = 1f
+        val pad = ceil(emSize * MASK_PAD_EM * scale)
+        val width = ceil(layout.width * scale + pad * 2).toInt()
+        val height = ceil(layout.height * scale + pad * 2).toInt()
+        if (width <= 0 || height <= 0 || width.toLong() * height > MAX_MASK_PIXELS) return null
+        return try {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8)
+            val canvas = Canvas(bitmap)
+            val oldColor = paint.color
+            paint.shader = null
+            paint.color = Color.WHITE
+            paint.isLinearText = false
+            canvas.translate(pad, pad)
+            canvas.scale(scale, scale)
+            layout.draw(canvas)
+            paint.color = oldColor
+            FlatMask(bitmap, scale, pad)
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
+    /** Line-timed text and translations become pictures too, a few per frame. */
+    private fun warmFlat(row: Row, budget: Int): Int {
+        var left = budget
+        val main = row.main
+        if (main.pieces.isEmpty() && !main.flatTried && left > 0) {
+            main.flatTried = true
+            main.flat = flatMaskOf(main.layout, main.paint)
+            left--
+        }
+        val translation = row.translation
+        if (translation != null && !row.translationTried && left > 0) {
+            row.translationTried = true
+            translationPaint.textSize = emSize * SUB_TEXT_EM
+            row.translationFlat = flatMaskOf(translation, translationPaint)
+            left--
+        }
+        return left
+    }
+
+    private fun releaseFlat(row: Row) {
+        row.main.flat = null
+        row.main.flatTried = false
+        row.translationFlat = null
+        row.translationTried = false
     }
 
     /** Makes masks for the pieces of a block that have none yet, within this frame's budget. */
