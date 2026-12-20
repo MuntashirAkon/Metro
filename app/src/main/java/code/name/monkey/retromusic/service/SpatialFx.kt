@@ -169,7 +169,17 @@ object SpatialFx {
             reverbBroken = true
             if (!reverbWarned) {
                 reverbWarned = true
-                val why = e.javaClass.simpleName + ": " + (e.message ?: "")
+                val code = Regex("Error: ?(-?\\d+)").find(e.message ?: "")?.groupValues?.get(1)
+                val found = runCatching {
+                    android.media.audiofx.AudioEffect.queryEffects()
+                        ?.filter {
+                            it.type == android.media.audiofx.AudioEffect.EFFECT_TYPE_ENV_REVERB ||
+                                it.type == android.media.audiofx.AudioEffect.EFFECT_TYPE_PRESET_REVERB
+                        }?.map { it.name }
+                }.getOrNull()
+                android.util.Log.e("SpatialFx", "reverb init failed: ${e.message}", e)
+                val why = "code=${code ?: "?"} | reverb effects on device: " +
+                    (found?.takeIf { it.isNotEmpty() }?.joinToString() ?: "none")
                 handler.post { onReverbUnsupported?.invoke(why) }
             }
             null
