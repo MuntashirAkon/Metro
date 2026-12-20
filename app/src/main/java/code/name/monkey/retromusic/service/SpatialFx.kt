@@ -50,7 +50,6 @@ object SpatialFx {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (reverbLevel > 0 && reverbSession != (sessionProvider?.invoke() ?: 0)) applyReverbLevel()
             val playing = runCatching { refresh?.invoke() }.getOrNull() ?: false
             if (eightDLevel > 0) {
                 handler.postDelayed(this, if (playing) FAST_TICK_MS else IDLE_TICK_MS)
@@ -84,41 +83,76 @@ object SpatialFx {
         }
     }
 
-    /** Kept for the callers; the reverb now sits on the shared audio session instead. */
-    fun attach(player: MediaPlayer) {}
-
-    fun attach(track: AudioTrack) {}
-
-    /** Supplies the audio session the players use. */
+    /** Not used by the reverb any more (it is global); kept because callers still set it. */
     var sessionProvider: (() -> Int)? = null
 
-    private var reverbSession = -1
+    /** Sends this player's signal to the global reverb. Call it after every prepare. */
+    @Synchronized
+    fun attach(player: MediaPlayer) {
+        players.add(player)
+        if (reverbLevel > 0) ensureReverb()
+        sendTo(player)
+    }
 
-    private fun applyReverbLevel() {
-        val effect = if (reverbLevel > 0) ensureReverb() else reverb
-        effect ?: return
+    @Synchronized
+    fun attach(track: AudioTrack) {
+        tracks.add(track)
+        if (reverbLevel > 0) ensureReverb()
+        sendTo(track)
+    }
+
+    private fun sendTo(player: MediaPlayer) {
         runCatching {
-            if (reverbLevel <= 0) {
-                effect.enabled = false
+            val effect = reverb
+            if (effect != null && reverbLevel > 0) {
+                player.attachAuxEffect(effect.id)
+                player.setAuxEffectSendLevel(1f)
             } else {
-                // Wet level: -3000 mB (faint) up to 0 mB (full) over the slider.
-                effect.reverbLevel = (-3000 + reverbLevel * 30).toShort()
-                effect.reflectionsLevel = (-3200 + reverbLevel * 20).toShort()
-                effect.enabled = true
+                player.setAuxEffectSendLevel(0f)
             }
         }
     }
 
+    private fun sendTo(track: AudioTrack) {
+        runCatching {
+            val effect = reverb
+            if (effect != null && reverbLevel > 0) {
+                track.attachAuxEffect(effect.id)
+                track.setAuxEffectSendLevel(1f)
+            } else {
+                track.setAuxEffectSendLevel(0f)
+            }
+        }
+    }
+
+    private fun applyReverbLevel() {
+        val effect = if (reverbLevel > 0) ensureReverb() else reverb
+        if (effect != null) {
+            runCatching {
+                if (reverbLevel <= 0) {
+                    effect.enabled = false
+                } else {
+                    // Wet level: -3000 mB (faint) up to 0 mB (full) over the slider.
+                    effect.reverbLevel = (-3000 + reverbLevel * 30).toShort()
+                    effect.reflectionsLevel = (-3200 + reverbLevel * 20).toShort()
+                    effect.enabled = true
+                }
+            }
+        }
+        players.toList().forEach { sendTo(it) }
+        tracks.toList().forEach { sendTo(it) }
+    }
+
+    /**
+     * EnvironmentalReverb is an AUXILIARY effect: Android only allows it on the output mix
+     * (session 0) and it has to be fed with attachAuxEffect() + setAuxEffectSendLevel().
+     * Creating it on the player's own session (as an insert effect) is refused by most devices.
+     */
     private fun ensureReverb(): EnvironmentalReverb? {
-        val session = sessionProvider?.invoke() ?: 0
-        if (session <= 0) return null
-        if (reverb != null && reverbSession == session) return reverb
-        if (reverbBroken && reverbSession == session) return null
-        runCatching { reverb?.release() }
-        reverb = null
-        reverbSession = session
+        if (reverb != null) return reverb
+        if (reverbBroken) return null
         return try {
-            EnvironmentalReverb(0, session).also {
+            EnvironmentalReverb(0, 0).also {
                 // A big, smooth hall: this is the "slowed + reverb" sound.
                 it.decayTime = 2800
                 it.decayHFRatio = 700
@@ -129,7 +163,6 @@ object SpatialFx {
                 it.roomLevel = 0
                 it.roomHFLevel = -300
                 reverb = it
-                reverbBroken = false
             }
         } catch (e: Throwable) {
             e.printStackTrace()
