@@ -43,6 +43,7 @@ class KaraokePlayback(context: Context, val engine: Playback) : Playback {
             if (leaving) {
                 stems.stop()
                 current = engine
+                engine.setPlaybackSpeedPitch(stems.speed, stems.pitch)
             }
             engine.setDataSource(song, force || leaving, completion)
         }
@@ -68,12 +69,15 @@ class KaraokePlayback(context: Context, val engine: Playback) : Playback {
     override fun position() = current.position()
     override fun seek(whereto: Int, force: Boolean) = current.seek(whereto, force)
     override fun setVolume(vol: Float) = current.setVolume(vol)
-    override fun refreshSpatialEffects() = engine.refreshSpatialEffects()
+    override fun refreshSpatialEffects() {
+        engine.refreshSpatialEffects()
+    }
     override fun setAudioSessionId(sessionId: Int) = engine.setAudioSessionId(sessionId)
     override fun setCrossFadeDuration(duration: Int) = engine.setCrossFadeDuration(duration)
 
     override fun setPlaybackSpeedPitch(speed: Float, pitch: Float) {
         stems.setPlaybackSpeedPitch(speed, pitch)
-        if (current === engine) engine.setPlaybackSpeedPitch(speed, pitch)
+        // Always, so the usual player is right when a song without karaoke comes next
+        engine.setPlaybackSpeedPitch(speed, pitch)
     }
 }

@@ -635,7 +635,8 @@ class AppleLyricsView @JvmOverloads constructor(
             position = raw.toFloat()
             return false
         }
-        val predicted = if (playing) position + elapsed else position
+        // The song moves at the playback speed, so the clock has to as well
+        val predicted = if (playing) position + elapsed * code.name.monkey.retromusic.util.PreferenceUtil.playbackSpeed else position
         val error = raw - predicted
         return if (abs(error) > SEEK_THRESHOLD_MS) {
             position = raw.toFloat()
@@ -648,7 +649,7 @@ class AppleLyricsView @JvmOverloads constructor(
             // towards it. The nudge is limited in speed, which keeps motion even and means
             // the clock can never step back.
             val pull = error * (1f - exp(-elapsed / CLOCK_TAU_MS))
-            val limit = elapsed * CLOCK_MAX_SLEW
+            val limit = elapsed * CLOCK_MAX_SLEW * code.name.monkey.retromusic.util.PreferenceUtil.playbackSpeed
             position = predicted + pull.coerceIn(-limit, limit)
             false
         }

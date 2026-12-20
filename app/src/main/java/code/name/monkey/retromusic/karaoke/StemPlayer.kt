@@ -1,5 +1,11 @@
 package code.name.monkey.retromusic.karaoke
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import code.name.monkey.retromusic.service.fx.FxAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -29,6 +35,7 @@ import java.nio.ByteOrder
  * one AudioTrack, each at its own level ([Karaoke.musicLevel] and
  * [Karaoke.vocalLevel]).
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class StemPlayer(context: Context) : LocalPlayback(context) {
 
     private val appContext = context.applicationContext
@@ -179,6 +186,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
         @Volatile var playing = false
         @Volatile var seekTo = -1
         @Volatile var paramsChanged = true
+        @Volatile var appliedSpeed = 1f
         @Volatile private var released = false
         @Volatile var durationMs = -1
             private set
@@ -211,7 +219,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             var frames = stamp.framePosition
             if (playing) {
                 val sinceNs = (System.nanoTime() - stamp.nanoTime).coerceIn(0, 500_000_000L)
-                frames += (sinceNs * rate / 1_000_000_000L * speed).toLong()
+                frames += (sinceNs * rate / 1_000_000_000L * appliedSpeed).toLong()
             }
             return frames.coerceIn(0, head)
         }
@@ -291,8 +299,12 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             var musicGain = Karaoke.musicLevel
             var voiceGain = Karaoke.vocalLevel
             var appliedVolume = -1f
-            var appliedL = -1f
-            var appliedR = -1f
+            // Reverb, echo and 8D, the same software ones as in the usual player
+            val fx = FxAudioProcessor()
+            fx.configure(AudioProcessor.AudioFormat(rate, 2, C.ENCODING_PCM_16BIT))
+            fx.flush()
+            val fxIn = ByteBuffer.allocateDirect(CHUNK * 4).order(ByteOrder.nativeOrder())
+            var fxOn = false
             while (!released) {
                 val target = seekTo
                 if (target >= 0) {
@@ -300,6 +312,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                     output.flush()
                     source.seek(target * 1000L)
                     stalls = 0
+                    fx.flush()
                     base = target.toLong() * rate / 1000
                     written = 0
                     from = 0
@@ -311,7 +324,10 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                 if (paramsChanged && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     paramsChanged = false
                     // Setting these can start a paused track, so put it back after.
-                    runCatching { output.playbackParams = PlaybackParams().setSpeed(speed).setPitch(pitch) }
+                    runCatching {
+                        output.playbackParams = PlaybackParams().setSpeed(speed).setPitch(pitch)
+                        appliedSpeed = speed
+                    }
                     if (!playing) output.pause()
                 }
                 if (!playing || ended) {
@@ -319,14 +335,9 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                     sleep(15)
                     continue
                 }
-                val panL = SpatialFx.left()
-                val panR = SpatialFx.right()
-                if (appliedVolume != volume || appliedL != panL || appliedR != panR) {
+                if (appliedVolume != volume) {
                     appliedVolume = volume
-                    appliedL = panL
-                    appliedR = panR
-                    @Suppress("DEPRECATION")
-                    output.setStereoVolume(volume * panL, volume * panR)
+                    output.setVolume(volume)
                 }
                 if (output.playState != AudioTrack.PLAYSTATE_PLAYING) output.play()
                 if (from == to) {
@@ -360,6 +371,19 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                     }
                     musicGain = musicTarget
                     voiceGain = voiceTarget
+                    val wanted = SpatialFx.reverbLevel > 0 || SpatialFx.echoLevel > 0 ||
+                        SpatialFx.eightDLevel > 0
+                    if (wanted) {
+                        fxIn.clear()
+                        fxIn.asShortBuffer().put(mixed, 0, frames * 2)
+                        fxIn.limit(frames * 4)
+                        fx.queueInput(fxIn)
+                        val out = fx.getOutput().order(ByteOrder.nativeOrder()).asShortBuffer()
+                        out.get(mixed, 0, minOf(out.remaining(), frames * 2))
+                    } else if (fxOn) {
+                        fx.flush()
+                    }
+                    fxOn = wanted
                     from = 0
                     to = frames * 2
                 }
