@@ -433,26 +433,34 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     private val toolbarIcons = HashMap<Int, android.graphics.drawable.Drawable?>()
 
-    /**
-     * The open panel's button, as in Apple Music: a soft round plate with the icon cut out of it
-     * (the icon itself is see-through).
-     */
+    /** A picture the toolbar tinting leaves alone (it would paint plate and icon one colour). */
+    private class FixedIcon(res: android.content.res.Resources, bitmap: android.graphics.Bitmap) :
+        android.graphics.drawable.BitmapDrawable(res, bitmap) {
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+        override fun setTintList(tint: android.content.res.ColorStateList?) {}
+        override fun setTint(tintColor: Int) {}
+    }
+
+    private val toolbarIcons = HashMap<Int, android.graphics.drawable.Drawable?>()
+
+    /** The open panel's button: a translucent rounded square behind a fully white icon. */
     private fun markToolbarButton(id: Int, on: Boolean) {
         val item = _binding?.playerToolbar?.menu?.findItem(id) ?: return
         val original = toolbarIcons.getOrPut(id) { item.icon }
-        item.icon = if (on && original != null) punchedIcon(original) else original
+        item.icon = if (on && original != null) plateIcon(original) else original
     }
 
-    private fun punchedIcon(icon: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
+    private fun plateIcon(icon: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
         val d = resources.displayMetrics.density
-        val plate = (40 * d).toInt()
+        val plate = (46 * d).toInt()
         val glyphW = icon.intrinsicWidth.takeIf { it > 0 } ?: (24 * d).toInt()
         val glyphH = icon.intrinsicHeight.takeIf { it > 0 } ?: (24 * d).toInt()
         val glyph = android.graphics.Bitmap.createBitmap(
             glyphW, glyphH, android.graphics.Bitmap.Config.ARGB_8888
         )
-        icon.mutate().apply {
+        icon.constantState?.newDrawable()?.mutate()?.apply {
             setBounds(0, 0, glyphW, glyphH)
+            clearColorFilter()
             draw(android.graphics.Canvas(glyph))
         }
         val out = android.graphics.Bitmap.createBitmap(
@@ -460,14 +468,17 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         )
         val canvas = android.graphics.Canvas(out)
         val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(170, 255, 255, 255)
+            color = android.graphics.Color.argb(70, 255, 255, 255)
         }
-        canvas.drawCircle(plate / 2f, plate / 2f, plate / 2f, fill)
-        val cut = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+        val radius = 13 * d
+        canvas.drawRoundRect(0f, 0f, plate.toFloat(), plate.toFloat(), radius, radius, fill)
+        val white = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(
+                android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN
+            )
         }
-        canvas.drawBitmap(glyph, (plate - glyphW) / 2f, (plate - glyphH) / 2f, cut)
-        return android.graphics.drawable.BitmapDrawable(resources, out)
+        canvas.drawBitmap(glyph, (plate - glyphW) / 2f, (plate - glyphH) / 2f, white)
+        return FixedIcon(resources, out)
     }
 
     // Queue <-> lyrics while the panel stays open: only the content cross-fades
