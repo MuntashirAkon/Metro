@@ -445,7 +445,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     private fun punchedIcon(icon: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
         val d = resources.displayMetrics.density
-        val plate = (44 * d).toInt()
+        val plate = (40 * d).toInt()
         val glyphW = icon.intrinsicWidth.takeIf { it > 0 } ?: (24 * d).toInt()
         val glyphH = icon.intrinsicHeight.takeIf { it > 0 } ?: (24 * d).toInt()
         val glyph = android.graphics.Bitmap.createBitmap(
@@ -460,7 +460,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         )
         val canvas = android.graphics.Canvas(out)
         val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(150, 255, 255, 255)
+            color = android.graphics.Color.argb(170, 255, 255, 255)
         }
         canvas.drawCircle(plate / 2f, plate / 2f, plate / 2f, fill)
         val cut = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
