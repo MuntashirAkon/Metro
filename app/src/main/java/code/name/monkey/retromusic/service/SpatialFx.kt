@@ -38,7 +38,7 @@ object SpatialFx {
     var refresh: (() -> Boolean)? = null
 
     /** Called once on the main thread when this device refuses the reverb effect. */
-    var onReverbUnsupported: (() -> Unit)? = null
+    var onReverbUnsupported: ((String) -> Unit)? = null
 
     private var reverb: EnvironmentalReverb? = null
     private var reverbBroken = false
@@ -50,6 +50,7 @@ object SpatialFx {
 
     private val tick = object : Runnable {
         override fun run() {
+            if (reverbLevel > 0 && reverbSession != (sessionProvider?.invoke() ?: 0)) applyReverbLevel()
             val playing = runCatching { refresh?.invoke() }.getOrNull() ?: false
             if (eightDLevel > 0) {
                 handler.postDelayed(this, if (playing) FAST_TICK_MS else IDLE_TICK_MS)
@@ -83,76 +84,60 @@ object SpatialFx {
         }
     }
 
-    @Synchronized
-    fun attach(player: MediaPlayer) {
-        players.add(player)
-        if (reverbLevel <= 0 && reverb == null) return
-        val effect = ensureReverb() ?: return
-        runCatching {
-            player.attachAuxEffect(effect.id)
-            player.setAuxEffectSendLevel(sendLevel())
-        }
-    }
+    /** Kept for the callers; the reverb now sits on the shared audio session instead. */
+    fun attach(player: MediaPlayer) {}
 
-    @Synchronized
-    fun attach(track: AudioTrack) {
-        tracks.add(track)
-        if (reverbLevel <= 0 && reverb == null) return
-        val effect = ensureReverb() ?: return
-        runCatching {
-            track.attachAuxEffect(effect.id)
-            track.setAuxEffectSendLevel(sendLevel())
-        }
-    }
+    fun attach(track: AudioTrack) {}
 
-    private fun sendLevel() = reverbLevel / 100f
+    /** Supplies the audio session the players use. */
+    var sessionProvider: (() -> Int)? = null
+
+    private var reverbSession = -1
 
     private fun applyReverbLevel() {
-        if (reverbLevel > 0) {
-            val effect = ensureReverb() ?: return
-            players.toList().forEach {
-                runCatching {
-                    it.attachAuxEffect(effect.id)
-                    it.setAuxEffectSendLevel(sendLevel())
-                }
+        val effect = if (reverbLevel > 0) ensureReverb() else reverb
+        effect ?: return
+        runCatching {
+            if (reverbLevel <= 0) {
+                effect.enabled = false
+            } else {
+                // Wet level: -3000 mB (faint) up to 0 mB (full) over the slider.
+                effect.reverbLevel = (-3000 + reverbLevel * 30).toShort()
+                effect.reflectionsLevel = (-3200 + reverbLevel * 20).toShort()
+                effect.enabled = true
             }
-            tracks.toList().forEach {
-                runCatching {
-                    it.attachAuxEffect(effect.id)
-                    it.setAuxEffectSendLevel(sendLevel())
-                }
-            }
-        } else {
-            players.toList().forEach { runCatching { it.setAuxEffectSendLevel(0f) } }
-            tracks.toList().forEach { runCatching { it.setAuxEffectSendLevel(0f) } }
         }
     }
 
     private fun ensureReverb(): EnvironmentalReverb? {
-        reverb?.let { return it }
-        if (reverbBroken) return null
+        val session = sessionProvider?.invoke() ?: 0
+        if (session <= 0) return null
+        if (reverb != null && reverbSession == session) return reverb
+        if (reverbBroken && reverbSession == session) return null
+        runCatching { reverb?.release() }
+        reverb = null
+        reverbSession = session
         return try {
-            EnvironmentalReverb(0, 0).also {
+            EnvironmentalReverb(0, session).also {
                 // A big, smooth hall: this is the "slowed + reverb" sound.
                 it.decayTime = 2800
                 it.decayHFRatio = 700
                 it.density = 1000
                 it.diffusion = 1000
-                it.reverbLevel = 0
                 it.reverbDelay = 40
-                it.reflectionsLevel = -1200
                 it.reflectionsDelay = 20
                 it.roomLevel = 0
                 it.roomHFLevel = -300
-                it.enabled = true
                 reverb = it
+                reverbBroken = false
             }
         } catch (e: Throwable) {
             e.printStackTrace()
             reverbBroken = true
             if (!reverbWarned) {
                 reverbWarned = true
-                handler.post { onReverbUnsupported?.invoke() }
+                val why = e.javaClass.simpleName + ": " + (e.message ?: "")
+                handler.post { onReverbUnsupported?.invoke(why) }
             }
             null
         }

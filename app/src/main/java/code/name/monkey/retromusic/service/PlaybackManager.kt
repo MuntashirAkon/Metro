@@ -45,8 +45,12 @@ class PlaybackManager(val context: Context) {
             playback?.refreshSpatialEffects()
             playback?.isPlaying == true
         }
-        SpatialFx.onReverbUnsupported = {
-            Toast.makeText(context, R.string.effects_reverb_unsupported, Toast.LENGTH_LONG).show()
+        SpatialFx.sessionProvider = { runCatching { playback?.audioSessionId ?: 0 }.getOrDefault(0) }
+        SpatialFx.onReverbUnsupported = { why ->
+            Toast.makeText(
+                context, context.getString(R.string.effects_reverb_unsupported) + "\n" + why,
+                Toast.LENGTH_LONG
+            ).show()
         }
         SpatialFx.setLevels(PreferenceUtil.effectReverb, PreferenceUtil.effectEightD)
     }
