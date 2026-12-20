@@ -52,7 +52,7 @@ class PlaybackManager(val context: Context) {
                 Toast.LENGTH_LONG
             ).show()
         }
-        SpatialFx.setLevels(PreferenceUtil.effectReverb, PreferenceUtil.effectEightD)
+        SpatialFx.setLevels(PreferenceUtil.effectReverb, PreferenceUtil.effectEightD, PreferenceUtil.effectEcho)
     }
 
     fun setCallbacks(callbacks: Playback.PlaybackCallbacks) {
@@ -121,13 +121,13 @@ class PlaybackManager(val context: Context) {
      */
     fun maybeSwitchToCrossFade(needsCrossFade: Boolean): Boolean {
         /* Switch to MultiPlayer if nothing overlaps songs and
-                Playback is not an instance of MultiPlayer */
-        if (engine !is MultiPlayer && !needsCrossFade) {
+                Playback is not an instance of ExoPlayback */
+        if (engine !is ExoPlayback && !needsCrossFade) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
-            playback = KaraokePlayback(context, MultiPlayer(context))
+            playback = KaraokePlayback(context, ExoPlayback(context))
             return true
         } else if (engine !is CrossFadePlayer && needsCrossFade) {
             if (playback != null) {
@@ -182,11 +182,11 @@ class PlaybackManager(val context: Context) {
     }
 
     private fun createLocalPlayback(): Playback {
-        // Set MultiPlayer when Crossfade and Auto Mix are both off
+        // Set the ExoPlayer engine when Crossfade and Auto Mix are both off
         val engine = if (PreferenceUtil.needsCrossFadePlayer) {
             CrossFadePlayer(context)
         } else {
-            MultiPlayer(context)
+            ExoPlayback(context)
         }
         return KaraokePlayback(context, engine)
     }
