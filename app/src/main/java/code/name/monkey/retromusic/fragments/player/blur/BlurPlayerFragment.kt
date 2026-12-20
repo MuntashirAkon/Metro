@@ -373,7 +373,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     // What fills the space above the title block while the panel is open. The panel itself
     // (small cover, controls moved down, pinning) is the one `queueMode` describes.
-    private enum class Panel { QUEUE, LYRICS }
+    private enum class Panel { QUEUE, LYRICS, EFFECTS }
 
     private var panel = Panel.QUEUE
 
@@ -401,13 +401,31 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
                 }
                 return true
             }
+            R.id.action_equalizer -> {
+                // The effects panel takes the queue's place, like the lyrics; layouts without the
+                // inline panel (landscape) keep opening the system equalizer
+                if (_binding?.queueRecyclerView == null || _binding?.effectsPanel == null) {
+                    return super.onMenuItemClick(item)
+                }
+                when {
+                    !queueMode -> setQueueMode(true, which = Panel.EFFECTS)
+                    panel == Panel.EFFECTS -> setQueueMode(false)
+                    else -> switchPanel(Panel.EFFECTS)
+                }
+                return true
+            }
+            R.id.action_system_equalizer -> {
+                code.name.monkey.retromusic.util.NavigationUtil.openEqualizer(requireActivity())
+                return true
+            }
         }
         return super.onMenuItemClick(item)
     }
 
     private fun setPanelChecked(which: Panel?) {
-        _binding?.playerToolbar?.menu?.findItem(R.id.action_toggle_lyrics)?.isChecked =
-            which == Panel.LYRICS
+        val menu = _binding?.playerToolbar?.menu
+        menu?.findItem(R.id.action_toggle_lyrics)?.isChecked = which == Panel.LYRICS
+        menu?.findItem(R.id.action_equalizer)?.isChecked = which == Panel.EFFECTS
     }
 
     // Queue <-> lyrics while the panel stays open: only the content cross-fades
@@ -420,37 +438,50 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     private fun showPanelContent(which: Panel, animate: Boolean) {
         val list = _binding?.queueRecyclerView ?: return
         val lyrics = _binding?.lyricsView ?: return
+        val effects = _binding?.effectsPanel ?: return
         val d = resources.displayMetrics.density
         val duration = if (animate) 350L else 0L
         panel = which
         translation?.panelVisible = which == Panel.LYRICS
         karaoke?.panelVisible = which == Panel.LYRICS
-        val shown: View = if (which == Panel.QUEUE) list else lyrics
-        val hidden: View = if (which == Panel.QUEUE) lyrics else list
+        val shown: View = when (which) {
+            Panel.QUEUE -> list
+            Panel.LYRICS -> lyrics
+            Panel.EFFECTS -> effects
+        }
+        val hidden = listOf<View>(list, lyrics, effects).filter { it !== shown }
 
         shown.animate().cancel()
-        hidden.animate().cancel()
+        hidden.forEach { it.animate().cancel() }
         shown.visibility = View.VISIBLE
-        if (which == Panel.QUEUE) {
-            ensureQueueList(list)
-            // Rows are shifted left so the small covers line up with the progress bar's left edge
-            list.translationX = -ROW_SHIFT_DP * d
-            (list.layoutManager as? LinearLayoutManager)
-                ?.scrollToPositionWithOffset(MusicPlayerRemote.position + 1, 0)
-        } else {
-            prepareLyricsView(lyrics)
-            loadLyrics()
+        when (which) {
+            Panel.QUEUE -> {
+                ensureQueueList(list)
+                // Rows are shifted left so the small covers line up with the progress bar's left edge
+                list.translationX = -ROW_SHIFT_DP * d
+                (list.layoutManager as? LinearLayoutManager)
+                    ?.scrollToPositionWithOffset(MusicPlayerRemote.position + 1, 0)
+            }
+            Panel.LYRICS -> {
+                prepareLyricsView(lyrics)
+                loadLyrics()
+            }
+            Panel.EFFECTS -> effects.refresh()
         }
         shown.animate().setStartDelay(duration / 4).alpha(1f).setDuration(duration).start()
-        hidden.animate().setStartDelay(0).alpha(0f).setDuration(duration * 2 / 3)
-            .withEndAction { if (!queueMode || panel == which) hidden.visibility = View.GONE }
-            .start()
+        hidden.forEach { view ->
+            view.animate().setStartDelay(0).alpha(0f).setDuration(duration * 2 / 3)
+                .withEndAction { if (!queueMode || panel == which) view.visibility = View.GONE }
+                .start()
+        }
     }
 
     private fun hidePanelContent(duration: Long) {
         translation?.panelVisible = false
         karaoke?.panelVisible = false
-        listOfNotNull<View>(_binding?.queueRecyclerView, _binding?.lyricsView).forEach { v ->
+        listOfNotNull<View>(
+            _binding?.queueRecyclerView, _binding?.lyricsView, _binding?.effectsPanel
+        ).forEach { v ->
             v.animate().cancel()
             v.animate().setStartDelay(0).alpha(0f).setDuration(duration * 2 / 3)
                 .withEndAction { if (!queueMode) v.visibility = View.GONE }

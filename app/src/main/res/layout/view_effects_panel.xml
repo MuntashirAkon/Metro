@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Content of EffectsPanelView (a vertical LinearLayout): the two big squares (left empty for
+     now), the preset capsule, and the sliders (added in code from item_effect_row). -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="12dp"
+        android:layout_weight="1"
+        android:minHeight="64dp"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/effectsCardStart"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_effects_card" />
+
+        <FrameLayout
+            android:id="@+id/effectsCardEnd"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="16dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_effects_card" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_effects_pill"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/effectsPresetOriginal"
+            style="@style/EffectsPresetText"
+            android:layout_weight="0.85"
+            android:text="@string/effects_original" />
+
+        <TextView
+            android:id="@+id/effectsPresetSlowed"
+            style="@style/EffectsPresetText"
+            android:layout_weight="1.35"
+            android:text="@string/effects_slowed_reverb" />
+
+        <TextView
+            android:id="@+id/effectsPresetSpeedUp"
+            style="@style/EffectsPresetText"
+            android:layout_weight="0.9"
+            android:text="@string/effects_speed_up" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/effectsRows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical" />
+</merge>

@@ -21,6 +21,7 @@
         app:showAsAction="always" />
     <item
         android:id="@+id/action_equalizer"
+        android:checkable="true"
         android:icon="@drawable/ic_tune"
         android:orderInCategory="2"
         android:title="@string/equalizer"

@@ -130,6 +130,24 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/statusBarContainer" />
 
+    <!-- Effects panel (middle button of the bottom row): same place as the queue and the lyrics.
+         Always left to right: the sliders and the capsule do not mirror. -->
+    <code.name.monkey.retromusic.views.EffectsPanelView
+        android:id="@+id/effectsPanel"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="12dp"
+        android:alpha="0"
+        android:layoutDirection="ltr"
+        android:paddingStart="28dp"
+        android:paddingEnd="28dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/queueListBottomGuideline"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusBarContainer" />
+
     <!-- Cover starts at ~12% of the screen height. The cover page itself already has a 16dp
          inner margin, so an 8dp margin here gives the 24dp side gap of the design. -->
     <androidx.constraintlayout.widget.Guideline

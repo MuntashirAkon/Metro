@@ -736,6 +736,15 @@ object PreferenceUtil {
             .getFloat(PLAYBACK_SPEED, 1F)
         set(value) = sharedPreferences.edit { putFloat(PLAYBACK_SPEED, value) }
 
+    /** Reverb and 8D levels (0..100) of the Blur player's effects panel. */
+    var effectReverb: Int
+        get() = sharedPreferences.getInt(EFFECT_REVERB, 0)
+        set(value) = sharedPreferences.edit { putInt(EFFECT_REVERB, value) }
+
+    var effectEightD: Int
+        get() = sharedPreferences.getInt(EFFECT_EIGHT_D, 0)
+        set(value) = sharedPreferences.edit { putInt(EFFECT_EIGHT_D, value) }
+
     var playbackPitch
         get() = sharedPreferences
             .getFloat(PLAYBACK_PITCH, 1F)
