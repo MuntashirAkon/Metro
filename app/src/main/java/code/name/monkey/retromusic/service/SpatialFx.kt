@@ -35,6 +35,10 @@ object SpatialFx {
     var eightDLevel = 0
         private set
 
+    @Volatile
+    var echoLevel = 0
+        private set
+
     /** Called on the main thread on every tick; returns true while music is playing. */
     var refresh: (() -> Boolean)? = null
 
@@ -83,10 +87,11 @@ object SpatialFx {
     }
 
     @Synchronized
-    fun setLevels(reverb: Int, eightD: Int) {
+    fun setLevels(reverb: Int, eightD: Int, echo: Int = echoLevel) {
         val reverbChanged = reverb != reverbLevel
         reverbLevel = reverb.coerceIn(0, 100)
         eightDLevel = eightD.coerceIn(0, 100)
+        echoLevel = echo.coerceIn(0, 100)
         if (reverbChanged) applyReverbLevel()
         if (!looping) {
             looping = true
@@ -146,7 +151,8 @@ object SpatialFx {
     }
 
     private fun applyReverbLevel() {
-        if (reverbLevel > 0) ensureReverb()
+        // The ExoPlayer engine does its own reverb; the system one is only for MediaPlayer/AudioTrack
+        if (reverbLevel > 0 && (players.isNotEmpty() || tracks.isNotEmpty())) ensureReverb()
         env?.let { e ->
             runCatching {
                 if (reverbLevel <= 0) {
