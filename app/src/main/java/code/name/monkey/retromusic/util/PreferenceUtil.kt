@@ -745,6 +745,10 @@ object PreferenceUtil {
         get() = sharedPreferences.getInt(EFFECT_EIGHT_D, 0)
         set(value) = sharedPreferences.edit { putInt(EFFECT_EIGHT_D, value) }
 
+    var effectEcho: Int
+        get() = sharedPreferences.getInt(EFFECT_ECHO, 0)
+        set(value) = sharedPreferences.edit { putInt(EFFECT_ECHO, value) }
+
     var playbackPitch
         get() = sharedPreferences
             .getFloat(PLAYBACK_PITCH, 1F)
