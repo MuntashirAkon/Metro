@@ -3,6 +3,7 @@ package code.name.monkey.retromusic.service
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.audiofx.EnvironmentalReverb
+import android.media.audiofx.PresetReverb
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -40,7 +41,11 @@ object SpatialFx {
     /** Called once on the main thread when this device refuses the reverb effect. */
     var onReverbUnsupported: ((String) -> Unit)? = null
 
-    private var reverb: EnvironmentalReverb? = null
+    private var env: EnvironmentalReverb? = null
+    private var preset: PresetReverb? = null
+
+    /** 0 = preset reverb is global (aux); > 0 = it is an insert effect on that audio session. */
+    private var presetSession = 0
     private var reverbBroken = false
     private var reverbWarned = false
     private val players = Collections.newSetFromMap(WeakHashMap<MediaPlayer, Boolean>())
@@ -50,6 +55,12 @@ object SpatialFx {
 
     private val tick = object : Runnable {
         override fun run() {
+            if (reverbLevel > 0 && preset != null && presetSession != 0 &&
+                presetSession != (sessionProvider?.invoke() ?: 0)
+            ) {
+                releaseReverb()
+                applyReverbLevel()
+            }
             val playing = runCatching { refresh?.invoke() }.getOrNull() ?: false
             if (eightDLevel > 0) {
                 handler.postDelayed(this, if (playing) FAST_TICK_MS else IDLE_TICK_MS)
@@ -83,7 +94,7 @@ object SpatialFx {
         }
     }
 
-    /** Not used by the reverb any more (it is global); kept because callers still set it. */
+    /** Supplies the audio session the players use (only needed for the insert fallback). */
     var sessionProvider: (() -> Int)? = null
 
     /** Sends this player's signal to the global reverb. Call it after every prepare. */
@@ -101,41 +112,60 @@ object SpatialFx {
         sendTo(track)
     }
 
+    private fun auxId(): Int? = env?.id ?: preset?.takeIf { presetSession == 0 }?.id
+
+    /** The Environmental reverb has its own wet level; the preset one is mixed by the send level. */
+    private fun sendLevel(): Float = when {
+        reverbLevel <= 0 -> 0f
+        env != null -> 1f
+        else -> reverbLevel / 100f
+    }
+
     private fun sendTo(player: MediaPlayer) {
         runCatching {
-            val effect = reverb
-            if (effect != null && reverbLevel > 0) {
-                player.attachAuxEffect(effect.id)
-                player.setAuxEffectSendLevel(1f)
-            } else {
-                player.setAuxEffectSendLevel(0f)
-            }
+            val id = auxId() ?: return
+            player.attachAuxEffect(id)
+            player.setAuxEffectSendLevel(sendLevel())
         }
     }
 
     private fun sendTo(track: AudioTrack) {
         runCatching {
-            val effect = reverb
-            if (effect != null && reverbLevel > 0) {
-                track.attachAuxEffect(effect.id)
-                track.setAuxEffectSendLevel(1f)
-            } else {
-                track.setAuxEffectSendLevel(0f)
-            }
+            val id = auxId() ?: return
+            track.attachAuxEffect(id)
+            track.setAuxEffectSendLevel(sendLevel())
         }
     }
 
+    private fun releaseReverb() {
+        runCatching { env?.release() }
+        runCatching { preset?.release() }
+        env = null
+        preset = null
+        presetSession = 0
+    }
+
     private fun applyReverbLevel() {
-        val effect = if (reverbLevel > 0) ensureReverb() else reverb
-        if (effect != null) {
+        if (reverbLevel > 0) ensureReverb()
+        env?.let { e ->
             runCatching {
                 if (reverbLevel <= 0) {
-                    effect.enabled = false
+                    e.enabled = false
                 } else {
                     // Wet level: -3000 mB (faint) up to 0 mB (full) over the slider.
-                    effect.reverbLevel = (-3000 + reverbLevel * 30).toShort()
-                    effect.reflectionsLevel = (-3200 + reverbLevel * 20).toShort()
-                    effect.enabled = true
+                    e.reverbLevel = (-3000 + reverbLevel * 30).toShort()
+                    e.reflectionsLevel = (-3200 + reverbLevel * 20).toShort()
+                    e.enabled = true
+                }
+            }
+        }
+        preset?.let { p ->
+            runCatching {
+                if (reverbLevel <= 0) {
+                    p.enabled = false
+                } else {
+                    p.preset = PresetReverb.PRESET_LARGEHALL
+                    p.enabled = true
                 }
             }
         }
@@ -143,16 +173,20 @@ object SpatialFx {
         tracks.toList().forEach { sendTo(it) }
     }
 
+    private fun code(e: Throwable): String =
+        Regex("Error: ?(-?\\d+)").find(e.message ?: "")?.groupValues?.get(1)
+            ?: e.javaClass.simpleName
+
     /**
-     * EnvironmentalReverb is an AUXILIARY effect: Android only allows it on the output mix
-     * (session 0) and it has to be fed with attachAuxEffect() + setAuxEffectSendLevel().
-     * Creating it on the player's own session (as an insert effect) is refused by most devices.
+     * Tries, in order: Environmental reverb on the output mix, Preset reverb on the output mix
+     * (both are auxiliary effects fed by attachAuxEffect) and finally Preset reverb as an insert
+     * effect on the player's own session (on/off only). Some devices only ship one of them.
      */
-    private fun ensureReverb(): EnvironmentalReverb? {
-        if (reverb != null) return reverb
-        if (reverbBroken) return null
-        return try {
-            EnvironmentalReverb(0, 0).also {
+    private fun ensureReverb() {
+        if (env != null || preset != null || reverbBroken) return
+        val problems = mutableListOf<String>()
+        try {
+            env = EnvironmentalReverb(0, 0).also {
                 // A big, smooth hall: this is the "slowed + reverb" sound.
                 it.decayTime = 2800
                 it.decayHFRatio = 700
@@ -162,27 +196,37 @@ object SpatialFx {
                 it.reflectionsDelay = 20
                 it.roomLevel = 0
                 it.roomHFLevel = -300
-                reverb = it
             }
+            return
         } catch (e: Throwable) {
-            e.printStackTrace()
-            reverbBroken = true
-            if (!reverbWarned) {
-                reverbWarned = true
-                val code = Regex("Error: ?(-?\\d+)").find(e.message ?: "")?.groupValues?.get(1)
-                val found = runCatching {
-                    android.media.audiofx.AudioEffect.queryEffects()
-                        ?.filter {
-                            it.type == android.media.audiofx.AudioEffect.EFFECT_TYPE_ENV_REVERB ||
-                                it.type == android.media.audiofx.AudioEffect.EFFECT_TYPE_PRESET_REVERB
-                        }?.map { it.name }
-                }.getOrNull()
-                android.util.Log.e("SpatialFx", "reverb init failed: ${e.message}", e)
-                val why = "code=${code ?: "?"} | reverb effects on device: " +
-                    (found?.takeIf { it.isNotEmpty() }?.joinToString() ?: "none")
-                handler.post { onReverbUnsupported?.invoke(why) }
-            }
-            null
+            runCatching { env?.release() }
+            env = null
+            problems += "env-aux " + code(e)
+        }
+        try {
+            preset = PresetReverb(0, 0)
+            presetSession = 0
+            return
+        } catch (e: Throwable) {
+            preset = null
+            problems += "preset-aux " + code(e)
+        }
+        val session = sessionProvider?.invoke() ?: 0
+        if (session <= 0) return // no player yet: try again later
+        try {
+            preset = PresetReverb(0, session)
+            presetSession = session
+            return
+        } catch (e: Throwable) {
+            preset = null
+            problems += "preset-insert " + code(e)
+        }
+        reverbBroken = true
+        android.util.Log.e("SpatialFx", "reverb init failed: $problems")
+        if (!reverbWarned) {
+            reverbWarned = true
+            val why = problems.joinToString(" | ")
+            handler.post { onReverbUnsupported?.invoke(why) }
         }
     }
 }
