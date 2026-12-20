@@ -450,7 +450,9 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     private fun plateIcon(icon: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
         val d = resources.displayMetrics.density
-        val plate = (46 * d).toInt()
+        // The toolbar scales an icon down to 32dp, which would also shrink the glyph; so the
+        // picture is exactly that size and the glyph keeps its own
+        val plate = (32 * d).toInt()
         val glyphW = icon.intrinsicWidth.takeIf { it > 0 } ?: (24 * d).toInt()
         val glyphH = icon.intrinsicHeight.takeIf { it > 0 } ?: (24 * d).toInt()
         val glyph = android.graphics.Bitmap.createBitmap(
@@ -468,11 +470,19 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.argb(70, 255, 255, 255)
         }
-        val radius = 13 * d
+        val radius = 9 * d
         canvas.drawRoundRect(0f, 0f, plate.toFloat(), plate.toFloat(), radius, radius, fill)
         val white = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = android.graphics.PorterDuffColorFilter(
-                android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN
+            // Pure white, and the soft edges of thin lines are made solid too
+            colorFilter = android.graphics.ColorMatrixColorFilter(
+                android.graphics.ColorMatrix(
+                    floatArrayOf(
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 0f, 255f,
+                        0f, 0f, 0f, 1.8f, 0f
+                    )
+                )
             )
         }
         canvas.drawBitmap(glyph, (plate - glyphW) / 2f, (plate - glyphH) / 2f, white)
