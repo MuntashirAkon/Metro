@@ -68,6 +68,7 @@ class KaraokePlayback(context: Context, val engine: Playback) : Playback {
     override fun position() = current.position()
     override fun seek(whereto: Int, force: Boolean) = current.seek(whereto, force)
     override fun setVolume(vol: Float) = current.setVolume(vol)
+    override fun refreshSpatialEffects() = engine.refreshSpatialEffects()
     override fun setAudioSessionId(sessionId: Int) = engine.setAudioSessionId(sessionId)
     override fun setCrossFadeDuration(duration: Int) = engine.setCrossFadeDuration(duration)
 

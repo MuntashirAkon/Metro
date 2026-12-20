@@ -209,9 +209,19 @@ class MultiPlayer(context: Context) : LocalPlayback(context) {
         }
     }
 
+    private var lastVolume = 1f
+
+    override fun refreshSpatialEffects() {
+        try {
+            mCurrentMediaPlayer.setVolume(lastVolume * SpatialFx.left(), lastVolume * SpatialFx.right())
+        } catch (_: Exception) {
+        }
+    }
+
     override fun setVolume(vol: Float): Boolean {
+        lastVolume = vol
         return try {
-            mCurrentMediaPlayer.setVolume(vol, vol)
+            mCurrentMediaPlayer.setVolume(vol * SpatialFx.left(), vol * SpatialFx.right())
             true
         } catch (e: IllegalStateException) {
             false

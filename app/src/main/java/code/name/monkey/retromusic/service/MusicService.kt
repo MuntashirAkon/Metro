@@ -642,6 +642,13 @@ class MusicService : MediaBrowserServiceCompat(),
                 playbackManager.setPlaybackSpeedPitch(playbackSpeed, playbackPitch)
             }
 
+            EFFECT_REVERB, EFFECT_EIGHT_D -> {
+                SpatialFx.setLevels(
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectReverb,
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectEightD
+                )
+            }
+
             CROSS_FADE_DURATION, AUTO_MIX -> {
                 val progress = songProgressMillis
                 val wasPlaying = isPlaying

@@ -72,7 +72,7 @@ class EffectsPanelView @JvmOverloads constructor(
         val rows = findViewById<LinearLayout>(R.id.effectsRows)
 
         speed = addRow(rows, R.string.effects_speed, 0.5f, 1.5f, 0.01f, 1f,
-            { String.format(Locale.US, "%.2fx", it) }
+            { String.format(Locale.US, "%.2f\u00D7", it) }
         ) { PreferenceUtil.playbackSpeed = it }
         pitch = addRow(rows, R.string.effects_pitch, -12f, 12f, 0.1f, 0f,
             { String.format(Locale.US, "%+.1f st", it) }

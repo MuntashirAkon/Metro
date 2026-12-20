@@ -132,11 +132,26 @@ class CrossFadePlayer(context: Context) : LocalPlayback(context) {
         }
     }
 
+    private var baseVolume = 1f
+
+    private fun MediaPlayer.setVolumeFx(vol: Float) {
+        setVolume(vol * SpatialFx.left(), vol * SpatialFx.right())
+    }
+
+    override fun refreshSpatialEffects() {
+        if (phase != Phase.IDLE) return
+        try {
+            getCurrentPlayer()?.setVolumeFx(baseVolume)
+        } catch (_: Exception) {
+        }
+    }
+
     @Synchronized
     override fun setVolume(vol: Float): Boolean {
         if (isCrossFading) endTransition()
+        baseVolume = vol
         return try {
-            getCurrentPlayer()?.setVolume(vol, vol)
+            getCurrentPlayer()?.setVolumeFx(vol)
             true
         } catch (e: IllegalStateException) {
             e.printStackTrace()
@@ -440,8 +455,8 @@ class CrossFadePlayer(context: Context) : LocalPlayback(context) {
             return
         }
         val (out, into) = AutoMixPlanner.gains(progress, armed.holdOutgoing)
-        getNextPlayer()?.setVolume(out, out)
-        getCurrentPlayer()?.setVolume(into, into)
+        getNextPlayer()?.setVolumeFx(out)
+        getCurrentPlayer()?.setVolumeFx(into)
         val (outBass, inBass) = AutoMixPlanner.bassLevels(progress)
         outgoingBass?.setBass(outBass)
         incomingBass?.setBass(inBass)
@@ -461,7 +476,8 @@ class CrossFadePlayer(context: Context) : LocalPlayback(context) {
         // The other player: the outgoing song, or the one that was only prepared.
         getNextPlayer()?.reset()
         if (wasMixing) {
-            getCurrentPlayer()?.setVolume(1f, 1f)
+            baseVolume = 1f
+            getCurrentPlayer()?.setVolumeFx(1f)
         }
     }
 

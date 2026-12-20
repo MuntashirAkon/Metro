@@ -137,6 +137,7 @@ abstract class LocalPlayback(val context: Context) : Playback, MediaPlayer.OnErr
 
             player.setOnPreparedListener {
                 player.setOnPreparedListener(null)
+                SpatialFx.attach(player)
                 completion(true)
             }
             player.prepareAsync()

@@ -55,6 +55,9 @@ interface Playback {
 
     fun setPlaybackSpeedPitch(speed: Float, pitch: Float)
 
+    /** Re-applies the volume with the current 8D pan. Called often. */
+    fun refreshSpatialEffects() {}
+
     interface PlaybackCallbacks {
         fun onTrackWentToNext()
 

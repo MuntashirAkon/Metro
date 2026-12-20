@@ -1,5 +1,7 @@
 package code.name.monkey.retromusic.service
 
+import android.widget.Toast
+import code.name.monkey.retromusic.R
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
@@ -39,6 +41,14 @@ class PlaybackManager(val context: Context) {
 
     init {
         playback = createLocalPlayback()
+        SpatialFx.refresh = {
+            playback?.refreshSpatialEffects()
+            playback?.isPlaying == true
+        }
+        SpatialFx.onReverbUnsupported = {
+            Toast.makeText(context, R.string.effects_reverb_unsupported, Toast.LENGTH_LONG).show()
+        }
+        SpatialFx.setLevels(PreferenceUtil.effectReverb, PreferenceUtil.effectEightD)
     }
 
     fun setCallbacks(callbacks: Playback.PlaybackCallbacks) {

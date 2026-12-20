@@ -18,6 +18,7 @@ import android.util.Log
 import code.name.monkey.retromusic.extensions.uri
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.service.LocalPlayback
+import code.name.monkey.retromusic.service.SpatialFx
 import code.name.monkey.retromusic.service.playback.Playback
 import code.name.monkey.retromusic.util.PreferenceUtil
 import java.io.File
@@ -231,7 +232,7 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                 source = opened
                 rate = opened.rate
                 durationMs = opened.durationMs
-                val output = createTrack().also { track = it }
+                val output = createTrack().also { track = it; SpatialFx.attach(it) }
                 ready = true
                 main.post { if (!released) completion(true) }
                 play(opened, output)
@@ -290,6 +291,8 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
             var musicGain = Karaoke.musicLevel
             var voiceGain = Karaoke.vocalLevel
             var appliedVolume = -1f
+            var appliedL = -1f
+            var appliedR = -1f
             while (!released) {
                 val target = seekTo
                 if (target >= 0) {
@@ -316,9 +319,14 @@ class StemPlayer(context: Context) : LocalPlayback(context) {
                     sleep(15)
                     continue
                 }
-                if (appliedVolume != volume) {
+                val panL = SpatialFx.left()
+                val panR = SpatialFx.right()
+                if (appliedVolume != volume || appliedL != panL || appliedR != panR) {
                     appliedVolume = volume
-                    output.setVolume(appliedVolume)
+                    appliedL = panL
+                    appliedR = panR
+                    @Suppress("DEPRECATION")
+                    output.setStereoVolume(volume * panL, volume * panR)
                 }
                 if (output.playState != AudioTrack.PLAYSTATE_PLAYING) output.play()
                 if (from == to) {
