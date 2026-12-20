@@ -444,7 +444,10 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     /** The open panel's button: a translucent rounded square behind a fully white icon. */
     private fun markToolbarButton(id: Int, on: Boolean) {
         val item = _binding?.playerToolbar?.menu?.findItem(id) ?: return
-        val original = toolbarIcons.getOrPut(id) { item.icon }
+        // The tinting helper may swap the icons for fresh ones: the newest plain icon is the original
+        val current = item.icon
+        if (current != null && current !is FixedIcon) toolbarIcons[id] = current
+        val original = toolbarIcons[id]
         item.icon = if (on && original != null) plateIcon(original) else original
     }
 
@@ -468,7 +471,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         )
         val canvas = android.graphics.Canvas(out)
         val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(70, 255, 255, 255)
+            color = android.graphics.Color.argb(40, 255, 255, 255)
         }
         val radius = 9 * d
         canvas.drawRoundRect(0f, 0f, plate.toFloat(), plate.toFloat(), radius, radius, fill)
@@ -1000,6 +1003,13 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         lastColor = color.backgroundColor
         libraryViewModel.updateColor(color.backgroundColor)
         ToolbarContentTintHelper.colorizeToolbar(binding.playerToolbar, iconColor, activity)
+        refreshPanelMarks()
+    }
+
+    /** Puts the plate back on the open panel's button (tinting and re-creation reset the icons). */
+    private fun refreshPanelMarks() {
+        if (_binding == null) return
+        setPanelChecked(if (queueMode) panel else null)
     }
 
     override fun toggleFavorite(song: Song) {
@@ -1176,6 +1186,8 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         viewResumed = true
         updateLiquidMotion()
         fullCover?.onResume()
+        refreshPanelMarks()
+        _binding?.playerToolbar?.post { refreshPanelMarks() }
         if (LyricsRevision.value != lyricsRevisionSeen) {
             // Lyrics were downloaded or edited meanwhile
             lyricsRevisionSeen = LyricsRevision.value
