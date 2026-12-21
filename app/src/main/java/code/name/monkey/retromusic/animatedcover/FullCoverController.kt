@@ -3,6 +3,8 @@ package code.name.monkey.retromusic.animatedcover
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.Outline
 import android.graphics.Rect
 import android.os.SystemClock
@@ -36,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * The ONLY place that decides what the player cover looks like: the square covers inside the
@@ -82,18 +85,10 @@ class FullCoverController(
      */
     private val onColorSource: (songId: Long, videoFrame: Bitmap?, isCanvas: Boolean) -> Unit,
 ) {
-    /** The container now holds a Spotify Canvas (true: it fills the whole screen) or not. */
+    /** The container now holds a Spotify Canvas (true) or not: the player lays the cover out for it. */
     var onCanvasLayout: ((Boolean) -> Unit)? = null
 
-    /** The Spotify Canvas of the current song is (about to be) the cover of the player. */
-    var onCanvasShown: ((Boolean) -> Unit)? = null
-
-    /** How visible the Canvas is (0..1), so what is drawn over it can follow it. */
-    var onCanvasLevel: ((Float) -> Unit)? = null
-
     private var canvasLayout = false
-    private var canvasShown = false
-    private var canvasLevel = 0f
 
     /**
      * [albumId] is the key of the video: the album id for Apple's album video, or a negative
@@ -547,35 +542,61 @@ class FullCoverController(
         if (active != morphActive) applySheetMorph()
 
         updatePlayback()
-        updateCanvasState()
+        updateCanvasLayout()
 
         if (queueMorphMode) applyQueueMorph()
         return videoLevel != target || coversMoving || posterMoving || waiting || needsSync() ||
             queueMorphMode
     }
 
-    // ------------------------------------------------------------------ Spotify Canvas display
+    // ------------------------------------------------------------------ Spotify Canvas framing
+    //
+    // A Canvas is a tall (9:16) video that is cropped to the cover. Instead of cropping the same
+    // amount from the top and the bottom, it sits lower: only CANVAS_TOP_CROP of the cropped part
+    // is cut from the top, so more of the top of the picture stays visible. Apple's video is
+    // not touched.
 
-    /**
-     * Tells the player what is in the container: a Spotify Canvas fills the whole screen (like in
-     * Spotify), Apple's video only the upper part. Changes only while the content is swapped.
-     */
-    private fun updateCanvasState() {
-        val layout = content?.video?.albumId?.let { isCanvasKey(it) } == true
-        if (layout != canvasLayout) {
-            canvasLayout = layout
-            onCanvasLayout?.invoke(layout)
+    private fun updateCanvasLayout() {
+        val now = content?.video?.albumId?.let { isCanvasKey(it) } == true
+        if (now == canvasLayout) return
+        canvasLayout = now
+        onCanvasLayout?.invoke(now)
+        applyCanvasFraming()
+    }
+
+    private fun cropMatrix(bw: Int, bh: Int, vw: Int, vh: Int): Matrix {
+        val m = Matrix()
+        if (bw <= 0 || bh <= 0 || vw <= 0 || vh <= 0) return m
+        val s = max(vw / bw.toFloat(), vh / bh.toFloat())
+        m.setScale(s, s)
+        m.postTranslate((vw - bw * s) / 2f, -(bh * s - vh).coerceAtLeast(0f) * CANVAS_TOP_CROP)
+        return m
+    }
+
+    private fun frameImage(view: ImageView, bitmap: Bitmap?, w: Int, h: Int) {
+        if (canvasLayout && bitmap != null && w > 0 && h > 0) {
+            view.scaleType = ImageView.ScaleType.MATRIX
+            view.imageMatrix = cropMatrix(bitmap.width, bitmap.height, w, h)
+        } else if (view.scaleType != ImageView.ScaleType.CENTER_CROP) {
+            view.scaleType = ImageView.ScaleType.CENTER_CROP
         }
-        val shown = isFull && wanted?.albumId?.let { isCanvasKey(it) } == true
-        if (shown != canvasShown) {
-            canvasShown = shown
-            onCanvasShown?.invoke(shown)
+    }
+
+    /** Poster, video and the transition overlay show the same part of the picture. */
+    private fun applyCanvasFraming() {
+        val w = container.width
+        val h = container.height
+        frameImage(posterView, (posterView.drawable as? BitmapDrawable)?.bitmap, w, h)
+        ghost?.let { frameImage(it, ghostBitmap, w, h) }
+        val frame = videoView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
+        var shift = 0f
+        val size = content?.player?.videoSize
+        if (canvasLayout && size != null && size.width > 0 && size.height > 0 && w > 0 && h > 0) {
+            val ratio = size.height / (size.width * size.pixelWidthHeightRatio)
+            val excess = (w * ratio - h).coerceAtLeast(0f) // what "zoom" cuts off vertically
+            shift = excess * (0.5f - CANVAS_TOP_CROP)
         }
-        val level = if (layout) container.alpha else 0f
-        if (level != canvasLevel) {
-            canvasLevel = level
-            onCanvasLevel?.invoke(level)
-        }
+        frame?.translationY = shift
     }
 
     // ------------------------------------------------------------------ background colours
@@ -625,6 +646,7 @@ class FullCoverController(
         if (target.hasPoster || target.hasFrame) return
         val bitmap = posters.get(target.video.albumId) ?: return
         posterView.setImageBitmap(bitmap)
+        applyCanvasFraming()
         posterView.alpha = 1f
         target.frame = bitmap
     }
@@ -663,6 +685,7 @@ class FullCoverController(
         if (!target.hasPoster) {
             posterView.alpha = 0f // the video is already showing this frame
             posterView.setImageBitmap(bitmap)
+            applyCanvasFraming()
             target.frame = bitmap
         }
         fragment.viewLifecycleOwner.lifecycleScope.launch {
@@ -753,6 +776,10 @@ class FullCoverController(
                 target.hasFrame = true
                 if (target.hasPoster) finishCapture(target) else capturePoster(target, 1)
                 invalidate()
+            }
+
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+                if (content === target && target.player === exo) applyCanvasFraming()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -1067,6 +1094,7 @@ class FullCoverController(
             view.setImageBitmap(bitmap)
             ghostBitmap = bitmap
         }
+        frameImage(view, bitmap, w, h)
 
         // the container's own transform, expressed in the panel's coordinates
         parent.getLocationOnScreen(ghostParentLoc)
@@ -1182,6 +1210,10 @@ class FullCoverController(
             }
         }
         container.addOnAttachStateChangeListener(attachListener)
+        // a Canvas is framed for the container's size: do it again when that changes
+        container.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) applyCanvasFraming()
+        }
         if (container.isAttachedToWindow) attachListener.onViewAttachedToWindow(container)
         covers.onCoverPagesChanged = { invalidate() }
     }
@@ -1189,6 +1221,9 @@ class FullCoverController(
     companion object {
         /** SharedPreferences key (boolean, default true) for the settings switch. */
         const val PREF_KEY = "animated_cover_enabled"
+        /** Share of the cropped part of a Canvas that is cut from the top (0.5 = centred, 0 = nothing). */
+        const val CANVAS_TOP_CROP = 0.2f
+
         const val CANVAS_PREF_KEY = "spotify_canvas_enabled"
 
         // The key of a song's Canvas video: negative, so it never meets an album id (>= 0) or -1

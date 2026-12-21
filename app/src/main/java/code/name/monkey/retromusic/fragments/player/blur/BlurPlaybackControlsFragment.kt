@@ -206,35 +206,6 @@ class BlurPlaybackControlsFragment :
         }
     }
 
-    /** What stays on screen when the Spotify Canvas is tapped: title, artist and progress bar. */
-    fun canvasUpperViews(): List<View> {
-        val b = _binding ?: return emptyList()
-        return listOf(b.title, b.text, b.progressSlider)
-    }
-
-    /** What only fades away when the Spotify Canvas is tapped: the two time labels. */
-    fun canvasFadeViews(): List<View> {
-        val b = _binding ?: return emptyList()
-        return listOf(b.songCurrentProgress, b.songTotalTime)
-    }
-
-    /** What slides down and disappears when the Spotify Canvas is tapped: the transport row. */
-    fun canvasLowerViews(): List<View> {
-        val b = _binding ?: return emptyList()
-        return listOf(
-            b.repeatButton, b.previousButton, b.playPauseButton, b.nextButton, b.shuffleButton
-        )
-    }
-
-    /** Vertical centre of the progress bar, in screen pixels (null before layout). */
-    fun progressCenterOnScreen(): Int? {
-        val v = _binding?.progressSlider ?: return null
-        if (v.height == 0) return null
-        val loc = IntArray(2)
-        v.getLocationOnScreen(loc)
-        return loc[1] + v.height / 2 - v.translationY.toInt()
-    }
-
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null

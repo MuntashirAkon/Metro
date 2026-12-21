@@ -29,14 +29,6 @@ class BottomFadeFrameLayout @JvmOverloads constructor(
             invalidate()
         }
 
-    /** false = no fade at all (the Spotify Canvas is shown whole, without its bottom melting away). */
-    var fadeEnabled: Boolean = true
-        set(value) {
-            if (field == value) return
-            field = value
-            invalidate()
-        }
-
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
@@ -69,10 +61,6 @@ class BottomFadeFrameLayout @JvmOverloads constructor(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (!fadeEnabled) {
-            super.dispatchDraw(canvas)
-            return
-        }
         val w = width.toFloat()
         val h = height.toFloat()
         val saved = canvas.saveLayer(0f, 0f, w, h, null)
