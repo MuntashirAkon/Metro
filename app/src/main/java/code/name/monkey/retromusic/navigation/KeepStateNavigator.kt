@@ -39,13 +39,25 @@ class KeepStateNavigator(
     private val fragments = HashMap<String, Fragment>()
     private val popAnims = HashMap<String, IntArray>()
     private val pendingRemovals = LinkedHashSet<String>()
+
+    // Popped pages are hidden with their back animation first and removed a little later.
+    private val lateRemovals = LinkedHashSet<String>()
     private var pendingPopAnim: IntArray? = null
+    private var pendingTabSwitch = false
     private val handler = Handler(Looper.getMainLooper())
     private val applyPop = Runnable {
         val top = state.backStack.value.lastOrNull() ?: return@Runnable
-        val anim = pendingPopAnim ?: defaultPopAnim
-        show(top, anim[0], anim[1])
+        val tabSwitch = pendingTabSwitch
+        if (tabSwitch && top.destination.id in tabIds) {
+            // Switching to a bottom bar page by the bar (the bar pops the others off): same fade
+            // as the other pages get when they are navigated to.
+            show(top, 0, 0, fadeIn = true)
+        } else {
+            val anim = pendingPopAnim ?: defaultPopAnim
+            show(top, anim[0], anim[1])
+        }
     }
+    private val flushLateRemovals = Runnable { removeLatePages() }
 
     private val defaultPopAnim
         get() = intArrayOf(R.anim.retro_fragment_close_enter, R.anim.retro_fragment_close_exit)
@@ -114,6 +126,7 @@ class KeepStateNavigator(
             pendingRemovals.add(tag)
             popAnims.remove(tag)
         }
+        if (savedState) pendingTabSwitch = true
         state.pop(popUpTo, savedState)
         // NavController pops one entry at a time and may navigate right after, so apply
         // everything together in a single transaction.
@@ -140,6 +153,7 @@ class KeepStateNavigator(
     private fun show(entry: NavBackStackEntry, enter: Int, exit: Int, fadeIn: Boolean = false) {
         handler.removeCallbacks(applyPop)
         pendingPopAnim = null
+        pendingTabSwitch = false
         if (fragmentManager.isStateSaved) return
 
         val tag = tagFor(entry)
@@ -151,9 +165,16 @@ class KeepStateNavigator(
             .setReorderingAllowed(true)
             .setCustomAnimations(enter, exit)
 
-        // Popped pages, and the oldest kept ones beyond [MAX_KEPT_PAGES]
-        val removing = HashSet<String>(pendingRemovals)
-        removing += evictedTags(entry)
+        // Pages popped now are only HIDDEN here, with their back animation, and removed a little
+        // later: a page that is removed while another is shown is drawn by FragmentManager under
+        // or over it by its own rules, which showed the page coming back over the closing one.
+        // Hidden, the closing page stays above the one below it, as it was added.
+        val popped = HashSet<String>(pendingRemovals)
+        val evicted = evictedTags(entry)
+        // Earlier popped pages (already hidden), and the oldest kept ones beyond [MAX_KEPT_PAGES]
+        val removing = HashSet<String>(lateRemovals)
+        removing += evicted
+        lateRemovals.clear()
         for (removed in removing) {
             find(removed)?.let {
                 // Its own transitions would run on top of the page's own back animation
@@ -163,10 +184,22 @@ class KeepStateNavigator(
             fragments.remove(removed)
         }
         pendingRemovals.clear()
+        for (gone in popped) {
+            find(gone)?.let {
+                // Its own transitions would run on top of the page's own back animation
+                it.clearTransitions()
+                transaction.hide(it).setMaxLifecycle(it, Lifecycle.State.STARTED)
+            }
+        }
+        if (popped.isNotEmpty()) {
+            lateRemovals += popped
+            handler.removeCallbacks(flushLateRemovals)
+            handler.postDelayed(flushLateRemovals, LATE_REMOVAL_DELAY_MS)
+        }
 
         val others = (fragmentManager.fragments.filter { it.id == containerId } + fragments.values)
             .distinct()
-            .filter { it !== target && it.tag !in removing }
+            .filter { it !== target && it.tag !in removing && it.tag !in popped }
         for (other in others) {
             if (find(other.tag ?: continue) !== other) continue
             other.clearTransitions()
@@ -193,6 +226,20 @@ class KeepStateNavigator(
         transaction.setMaxLifecycle(target, Lifecycle.State.RESUMED)
             .setPrimaryNavigationFragment(target)
             .commit()
+    }
+
+    /** Removes the popped pages that were hidden with their back animation. */
+    private fun removeLatePages() {
+        if (lateRemovals.isEmpty()) return
+        // Not now: the next show() removes them with everything else.
+        if (fragmentManager.isStateSaved) return
+        val transaction = fragmentManager.beginTransaction().setReorderingAllowed(true)
+        for (tag in lateRemovals) {
+            find(tag)?.let { transaction.remove(it) }
+            fragments.remove(tag)
+        }
+        lateRemovals.clear()
+        transaction.commit()
     }
 
     /** Back to a plain, fully visible view: no running animation, none left holding it. */
@@ -233,7 +280,7 @@ class KeepStateNavigator(
         val loaded = (fragmentManager.fragments.filter { it.id == containerId }.mapNotNull { it.tag } +
             fragments.keys)
             .distinct()
-            .filter { !it.startsWith(TAB_PREFIX) && it !in pendingRemovals }
+            .filter { !it.startsWith(TAB_PREFIX) && it !in pendingRemovals && it !in lateRemovals }
         val ordered = loaded.filter { it !in stacked } +
             stacked.filter { it in loaded || it == current.id }
         return ordered.dropLast(MAX_KEPT_PAGES)
@@ -285,5 +332,8 @@ class KeepStateNavigator(
 
         /** Most pages, besides the bottom bar ones, that stay loaded on top of each other. */
         const val MAX_KEPT_PAGES = 4
+
+        /** Longer than the back animations (280ms), so a page is not removed while it still moves. */
+        const val LATE_REMOVAL_DELAY_MS = 450L
     }
 }
