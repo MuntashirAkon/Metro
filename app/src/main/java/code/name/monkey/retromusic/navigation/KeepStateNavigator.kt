@@ -142,7 +142,10 @@ class KeepStateNavigator(
             .setReorderingAllowed(true)
             .setCustomAnimations(enter, exit)
 
-        for (removed in pendingRemovals) {
+        // Popped pages, and the oldest kept ones beyond [MAX_KEPT_PAGES]
+        val removing = HashSet<String>(pendingRemovals)
+        removing += evictedTags(entry)
+        for (removed in removing) {
             find(removed)?.let { transaction.remove(it) }
             fragments.remove(removed)
         }
@@ -150,7 +153,7 @@ class KeepStateNavigator(
 
         val others = (fragmentManager.fragments.filter { it.id == containerId } + fragments.values)
             .distinct()
-            .filter { it !== target && it.tag !in pendingRemovals }
+            .filter { it !== target && it.tag !in removing }
         for (other in others) {
             if (find(other.tag ?: continue) !== other) continue
             other.clearTransitions()
@@ -173,6 +176,24 @@ class KeepStateNavigator(
             .commit()
     }
 
+    /**
+     * Pages that are not on the bottom bar keep their views only up to [MAX_KEPT_PAGES] (the
+     * newest ones), to spare memory. An older one is removed here but its back stack entry stays:
+     * going back to it builds it again. Pages left from other tabs' saved stacks count as oldest.
+     */
+    private fun evictedTags(current: NavBackStackEntry): List<String> {
+        val stacked = state.backStack.value
+            .filter { it.destination.id !in tabIds }
+            .map { it.id }
+        val loaded = (fragmentManager.fragments.filter { it.id == containerId }.mapNotNull { it.tag } +
+            fragments.keys)
+            .distinct()
+            .filter { !it.startsWith(TAB_PREFIX) && it !in pendingRemovals }
+        val ordered = loaded.filter { it !in stacked } +
+            stacked.filter { it in loaded || it == current.id }
+        return ordered.dropLast(MAX_KEPT_PAGES)
+    }
+
     private fun find(tag: String): Fragment? =
         fragments[tag] ?: fragmentManager.findFragmentByTag(tag)?.also { fragments[tag] = it }
 
@@ -186,7 +207,7 @@ class KeepStateNavigator(
     private fun tagFor(entry: NavBackStackEntry) =
         if (entry.destination.id in tabIds) tabTag(entry.destination.id) else entry.id
 
-    private fun tabTag(id: Int) = "tab:$id"
+    private fun tabTag(id: Int) = "$TAB_PREFIX$id"
 
     @Suppress("DEPRECATION")
     private fun sameArgs(a: Bundle?, b: Bundle?): Boolean {
@@ -212,5 +233,12 @@ class KeepStateNavigator(
         savedState.keySet().forEach { tag ->
             savedState.getIntArray(tag)?.let { popAnims[tag] = it }
         }
+    }
+
+    private companion object {
+        const val TAB_PREFIX = "tab:"
+
+        /** Most pages, besides the bottom bar ones, that stay loaded on top of each other. */
+        const val MAX_KEPT_PAGES = 4
     }
 }
