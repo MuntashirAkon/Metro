@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.animation.DecelerateInterpolator
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -65,13 +67,10 @@ class KeepStateNavigator(
             )
             state.push(entry)
             if (entry.destination.id in tabIds) {
-                // Switching bottom bar pages: always the same quick fade through, whatever the
-                // bar's own options say (the pages' own transitions are cleared in show()).
-                show(
-                    entry,
-                    if (first) 0 else R.anim.tab_switch_enter,
-                    if (first) 0 else R.anim.tab_switch_exit
-                )
+                // Switching bottom bar pages: the same quick fade in, whatever the bar's own
+                // options say. It is a property animation that always ends fully visible (a view
+                // animation left a hidden page see-through).
+                show(entry, 0, 0, fadeIn = !first)
             } else {
                 show(
                     entry,
@@ -138,7 +137,7 @@ class KeepStateNavigator(
         transaction.commit()
     }
 
-    private fun show(entry: NavBackStackEntry, enter: Int, exit: Int) {
+    private fun show(entry: NavBackStackEntry, enter: Int, exit: Int, fadeIn: Boolean = false) {
         handler.removeCallbacks(applyPop)
         pendingPopAnim = null
         if (fragmentManager.isStateSaved) return
@@ -156,7 +155,11 @@ class KeepStateNavigator(
         val removing = HashSet<String>(pendingRemovals)
         removing += evictedTags(entry)
         for (removed in removing) {
-            find(removed)?.let { transaction.remove(it) }
+            find(removed)?.let {
+                // Its own transitions would run on top of the page's own back animation
+                it.clearTransitions()
+                transaction.remove(it)
+            }
             fragments.remove(removed)
         }
         pendingRemovals.clear()
@@ -167,6 +170,7 @@ class KeepStateNavigator(
         for (other in others) {
             if (find(other.tag ?: continue) !== other) continue
             other.clearTransitions()
+            other.view?.resetLook()
             transaction.hide(other).setMaxLifecycle(other, Lifecycle.State.STARTED)
         }
 
@@ -176,14 +180,45 @@ class KeepStateNavigator(
         } else {
             // Transitions set the first time would replay on a kept view and can leave it faded.
             target.clearTransitions()
+            // An animation that ended earlier must not keep holding the kept view see-through.
+            target.view?.resetLook()
             transaction.show(target)
             transaction.runOnCommit {
                 target.view?.let { ViewCompat.requestApplyInsets(it) }
             }
         }
+        if (fadeIn) {
+            transaction.runOnCommit { target.view?.fadeIn() }
+        }
         transaction.setMaxLifecycle(target, Lifecycle.State.RESUMED)
             .setPrimaryNavigationFragment(target)
             .commit()
+    }
+
+    /** Back to a plain, fully visible view: no running animation, none left holding it. */
+    private fun View.resetLook() {
+        animate().cancel()
+        clearAnimation()
+        alpha = 1f
+        scaleX = 1f
+        scaleY = 1f
+    }
+
+    /** The bottom bar page coming in: fades in while settling from a little smaller. */
+    private fun View.fadeIn() {
+        resetLook()
+        alpha = 0f
+        scaleX = 0.94f
+        scaleY = 0.94f
+        animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(210)
+            .setInterpolator(DecelerateInterpolator())
+            .withLayer()
+            .withEndAction { alpha = 1f; scaleX = 1f; scaleY = 1f }
+            .start()
     }
 
     /**
