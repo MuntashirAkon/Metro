@@ -202,7 +202,7 @@ class LyricsTranslationController(
         // Same translation, other text: nothing to fetch again
         val lyrics = base ?: return
         if (!pronounced) cancelSpelling()
-        if (pronounced && PreferenceUtil.lyricsGoogleMode && spelling == null) {
+        if (pronounced && PreferenceUtil.lyricsRemoteMode && spelling == null) {
             fetchSpelling(lyrics)
         } else {
             show(compose(lyrics, if (enabled) shownTranslation else null))
@@ -210,13 +210,20 @@ class LyricsTranslationController(
     }
 
     /**
-     * The Google way of Romanize (see [GoogleLyricsEngine]): the saved spelling at once, or a fetch
-     * during which the button pulses and the lines show as they are.
+     * The internet way of Romanize, by Unison ([UnisonLyricsEngine]) or by Google
+     * ([GoogleLyricsEngine]): the saved spelling at once, or a fetch during which the button
+     * pulses and the lines show as they are.
      */
     private fun fetchSpelling(lyrics: WordLyrics) {
         val song = song ?: return
-        GoogleLyricsEngine.cachedSpelling(context, song, lyrics)?.let { saved ->
-            spelling = saved
+        val unison = PreferenceUtil.lyricsUnisonMode
+        val saved = if (unison) {
+            UnisonLyricsEngine.cachedSpelling(context, song, lyrics)
+        } else {
+            GoogleLyricsEngine.cachedSpelling(context, song, lyrics)
+        }
+        saved?.let { hit ->
+            spelling = hit
             show(compose(lyrics, if (enabled) shownTranslation else null))
             return
         }
@@ -224,13 +231,20 @@ class LyricsTranslationController(
         spellJob?.cancel()
         startLoading()
         spellJob = scope.launch {
-            val result = GoogleLyricsEngine.romanize(context, song, lyrics)
+            val result = if (unison) {
+                UnisonLyricsEngine.romanize(
+                    context, song, lyrics, LyricsTranslator.targetLanguage(),
+                    PreferenceUtil.lyricsUnisonGoogleFallback
+                )
+            } else {
+                GoogleLyricsEngine.romanize(context, song, lyrics)
+            }
             if (job?.isActive != true) stopLoading()
             if (result == null) {
                 // Off again, so one tap tries once more
                 pronounced = false
                 updateButton()
-                val reason = GoogleLyricsEngine.lastError.trim()
+                val reason = (if (unison) UnisonLyricsEngine.lastError else GoogleLyricsEngine.lastError).trim()
                 if (reason.isNotBlank()) {
                     Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
                 } else {
@@ -283,7 +297,7 @@ class LyricsTranslationController(
     private fun compose(lyrics: WordLyrics, translations: List<String?>?): WordLyrics {
         val lines = when {
             !pronounced -> lyrics
-            PreferenceUtil.lyricsGoogleMode ->
+            PreferenceUtil.lyricsRemoteMode ->
                 spelling?.let { LyricsRomanizer.applyGoogle(lyrics, it, replace = enabled) } ?: lyrics
             else -> LyricsRomanizer.apply(lyrics, replace = enabled)
         }

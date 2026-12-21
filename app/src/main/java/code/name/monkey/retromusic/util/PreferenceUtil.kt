@@ -688,6 +688,21 @@ object PreferenceUtil {
     val lyricsGoogleMode: Boolean
         get() = sharedPreferences.getBoolean(LYRICS_GOOGLE_MODE, false)
 
+    /**
+     * Translate and Romanize the way Better Lyrics does: Unison first (it answers both in one
+     * request). Takes priority over [lyricsGoogleMode] and the AI keys.
+     */
+    val lyricsUnisonMode: Boolean
+        get() = sharedPreferences.getBoolean(LYRICS_UNISON_MODE, false)
+
+    /** In Unison mode: lines Unison could not give are asked from Google Translate. */
+    val lyricsUnisonGoogleFallback: Boolean
+        get() = sharedPreferences.getBoolean(LYRICS_UNISON_GOOGLE_FALLBACK, false)
+
+    /** An internet engine (Unison or Google) does the translating and Romanize, not AI keys / ICU. */
+    val lyricsRemoteMode: Boolean
+        get() = lyricsUnisonMode || lyricsGoogleMode
+
     /** The first saved key, or "" when there is none. */
     val lyricsTranslationApiKey: String
         get() = lyricsTranslationApiKeys.firstOrNull() ?: ""

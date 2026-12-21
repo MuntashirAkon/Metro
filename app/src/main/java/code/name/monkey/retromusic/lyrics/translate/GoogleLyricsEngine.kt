@@ -90,7 +90,7 @@ object GoogleLyricsEngine {
     /** The Latin spelling of every line: [main] for the line, [background] for its backing vocals. */
     class Spelling(val main: List<String?>, val background: List<String?>)
 
-    private class Slot(val line: Int, val background: Boolean, val text: String)
+    internal class Slot(val line: Int, val background: Boolean, val text: String)
 
     private class Batch(val slots: List<Slot>, val payload: String)
 
@@ -157,8 +157,13 @@ object GoogleLyricsEngine {
     // ---- Romanize ----------------------------------------------------------------------------
 
     /** The saved Romanize of [lyrics] in [context], or null when there is none yet. */
-    fun cachedSpelling(context: Context, song: Song, lyrics: WordLyrics): Spelling? = try {
-        val file = spellingFile(context, song)
+    fun cachedSpelling(
+        context: Context,
+        song: Song,
+        lyrics: WordLyrics,
+        tag: String = CACHE_TAG
+    ): Spelling? = try {
+        val file = spellingFile(context, song, tag)
         if (!file.isFile) {
             null
         } else {
@@ -187,6 +192,14 @@ object GoogleLyricsEngine {
     suspend fun romanize(context: Context, song: Song, lyrics: WordLyrics): Spelling? =
         withContext(Dispatchers.IO) {
             cachedSpelling(context, song, lyrics)?.let { return@withContext it }
+            val spelling = romanizeUncached(lyrics) ?: return@withContext null
+            saveSpelling(context, song, lyrics, spelling)
+            spelling
+        }
+
+    /** Like [romanize] but neither reads nor writes the saved one (Unison's fallback uses it). */
+    internal suspend fun romanizeUncached(lyrics: WordLyrics): Spelling? =
+        withContext(Dispatchers.IO) {
             lastError = ""
             val slots = slotsOf(lyrics)
             if (slots.isEmpty() || !hasNonLatinLetters(slots)) return@withContext null
@@ -209,9 +222,7 @@ object GoogleLyricsEngine {
                 if (text.isBlank() || comparable(text) == comparable(slot.text)) return@forEach
                 if (slot.background) background[slot.line] = text else main[slot.line] = text
             }
-            val spelling = Spelling(main.toList(), background.toList())
-            saveSpelling(context, song, lyrics, spelling)
-            spelling
+            Spelling(main.toList(), background.toList())
         }
 
     // ---- Requests ----------------------------------------------------------------------------
@@ -414,7 +425,7 @@ object GoogleLyricsEngine {
 
     // ---- Batches -----------------------------------------------------------------------------
 
-    private fun slotsOf(lyrics: WordLyrics): List<Slot> = buildList {
+    internal fun slotsOf(lyrics: WordLyrics): List<Slot> = buildList {
         lyrics.lines.forEachIndexed { index, line ->
             val text = line.text.replace('\n', ' ').trim()
             if (text.any { it.isLetter() }) add(Slot(index, false, text))
@@ -457,7 +468,7 @@ object GoogleLyricsEngine {
     /** A batch's answer, cut back into one string per line it was sent. */
     internal fun splitMarked(body: String): List<String> = body.split(markerRegex).map(String::trim)
 
-    private fun bracketless(text: String): String {
+    internal fun bracketless(text: String): String {
         var out = text.replace('\n', ' ').trim()
         while (out.length >= 2 &&
             ((out.first() == '(' && out.last() == ')') || (out.first() == '[' && out.last() == ']'))
@@ -517,6 +528,13 @@ object GoogleLyricsEngine {
         return latin > 0 && latin >= other * 4
     }
 
+    /** True when [text] has a letter that is not Latin (so there is something to spell out). */
+    internal fun hasNonLatinLetters(text: String): Boolean {
+        var found = false
+        forEachLetter(text) { cp -> if (!isLatinLetter(cp)) found = true }
+        return found
+    }
+
     private fun hasNonLatinLetters(slots: List<Slot>): Boolean {
         var found = false
         slots.forEach { slot -> forEachLetter(slot.text) { cp -> if (!isLatinLetter(cp)) found = true } }
@@ -528,7 +546,7 @@ object GoogleLyricsEngine {
             if (comparable(slot.text) == comparable(text)) slot.text.length else 0
         }
 
-    private fun comparable(text: String): String = text
+    internal fun comparable(text: String): String = text
         .trim()
         .lowercase(Locale.ROOT)
         .replace(Regex("\\s+"), " ")
@@ -538,14 +556,20 @@ object GoogleLyricsEngine {
     private fun hashOf(lyrics: WordLyrics): String =
         lyrics.lines.joinToString("\n") { it.text }.hashCode().toString()
 
-    private fun spellingFile(context: Context, song: Song): File {
+    private fun spellingFile(context: Context, song: Song, tag: String): File {
         val key = "${song.title}|${song.artistName}".hashCode()
-        return File(File(context.filesDir, "lyrics_translations"), "${key}_romanize_$CACHE_TAG.json")
+        return File(File(context.filesDir, "lyrics_translations"), "${key}_romanize_$tag.json")
     }
 
-    private fun saveSpelling(context: Context, song: Song, lyrics: WordLyrics, spelling: Spelling) {
+    internal fun saveSpelling(
+        context: Context,
+        song: Song,
+        lyrics: WordLyrics,
+        spelling: Spelling,
+        tag: String = CACHE_TAG
+    ) {
         try {
-            val file = spellingFile(context, song)
+            val file = spellingFile(context, song, tag)
             file.parentFile?.mkdirs()
             val main = JSONArray()
             val background = JSONArray()

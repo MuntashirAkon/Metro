@@ -39,7 +39,7 @@ object LyricsRomanizer {
 
     /** True when some line is in a script other than Latin, so there is something to spell out. */
     fun wanted(lyrics: WordLyrics): Boolean =
-        (available || PreferenceUtil.lyricsGoogleMode) && lyrics.lines.any { line ->
+        (available || PreferenceUtil.lyricsRemoteMode) && lyrics.lines.any { line ->
             line.text.any(::foreign) || (line.background?.text?.any(::foreign) == true)
         }
 

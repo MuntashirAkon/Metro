@@ -173,6 +173,18 @@ object LyricsTranslator {
             cached(context, song, lyrics)?.let { return@withContext it }
             lastError = ""
             val language = targetLanguage()
+            if (PreferenceUtil.lyricsUnisonMode) {
+                // Better Lyrics' way: Unison, and Google for what it could not give (if allowed)
+                val result = UnisonLyricsEngine.translate(
+                    lyrics, language, PreferenceUtil.lyricsUnisonGoogleFallback
+                )
+                if (result == null) {
+                    lastError = UnisonLyricsEngine.lastError.trim()
+                    return@withContext null
+                }
+                save(context, song, lyrics, result)
+                return@withContext result
+            }
             if (PreferenceUtil.lyricsGoogleMode) {
                 // BitChord's way: batches through Google Translate, no keys
                 val result = GoogleLyricsEngine.translate(lyrics, language)
@@ -569,7 +581,11 @@ object LyricsTranslator {
         val language = targetLanguage().replace(Regex("[^A-Za-z0-9-]"), "_")
         // Bump PROMPT_VERSION when the prompt changes, so older translations are not shown again
         // Google's answers are kept apart from the AI ones: they differ, and the switch can change
-        val engine = if (PreferenceUtil.lyricsGoogleMode) "_${GoogleLyricsEngine.CACHE_TAG}" else ""
+        val engine = when {
+            PreferenceUtil.lyricsUnisonMode -> "_${UnisonLyricsEngine.CACHE_TAG}"
+            PreferenceUtil.lyricsGoogleMode -> "_${GoogleLyricsEngine.CACHE_TAG}"
+            else -> ""
+        }
         return File(File(context.filesDir, "lyrics_translations"), "${key}_${language}_$PROMPT_VERSION$engine.json")
     }
 

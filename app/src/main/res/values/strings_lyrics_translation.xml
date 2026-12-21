@@ -18,6 +18,10 @@
     <string name="lyrics_translation_device_language">Device language</string>
     <string name="pref_title_lyrics_google">Google translation and Romanize</string>
     <string name="pref_summary_lyrics_google">Translate and Romanize the way BitChord does: through Google in batches, no keys needed. Needs internet. Replaces the AI keys and the on-device pronunciation.</string>
+    <string name="pref_title_lyrics_unison">Better Lyrics translation (Unison)</string>
+    <string name="pref_summary_lyrics_unison">Translate and Romanize the way Better Lyrics does: the whole song in one request to its Unison server, no keys needed. Needs internet. Takes priority over the Google switch, the AI keys and the on-device pronunciation.</string>
+    <string name="pref_title_lyrics_unison_fallback">Google Translate fallback</string>
+    <string name="pref_summary_lyrics_unison_fallback">When Unison cannot give a line (or is down), ask Google Translate for it instead. Works only with Better Lyrics translation.</string>
     <string name="lyrics_pronunciation_failed">Could not Romanize the lyrics. Check your internet connection.</string>
 
     <string-array name="pref_lyrics_translation_values" translatable="false">
