@@ -107,11 +107,11 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         const val COVER_CORNER_DP = 8f
 
         // Where the video cover ends (fraction of the screen height, see fragment_blur.xml). A
-        // Spotify Canvas reaches down to the time labels of the progress bar (0.74) and fades into
-        // the player colour over CANVAS_FADE_DP; Apple's video keeps 0.575 and a 200dp fade.
+        // Spotify Canvas ends around the progress bar (0.69), starts fading just above the song title and
+        // melts into the player colour over CANVAS_FADE_DP; Apple's video keeps 0.575 and a 200dp fade.
         const val FULL_COVER_BOTTOM = 0.575f
-        const val CANVAS_COVER_BOTTOM = 0.74f
-        const val CANVAS_FADE_DP = 110f
+        const val CANVAS_COVER_BOTTOM = 0.69f
+        const val CANVAS_FADE_DP = 130f
         const val DEFAULT_FADE_DP = 200f
 
         // Gap between the end of the list (where its fade reaches zero) and the small cover
@@ -225,7 +225,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             covers = whichFragment(R.id.playerAlbumCoverFragment),
             onColorSource = ::onColorSource,
         ).also { controller ->
-            // A Spotify Canvas gets a taller cover that fades out only at the time labels
+            // A Spotify Canvas gets a taller cover that fades out around the song title
             controller.onCanvasLayout = { on ->
                 _binding?.let { b ->
                     b.fullCoverBottomGuideline?.setGuidelinePercent(
