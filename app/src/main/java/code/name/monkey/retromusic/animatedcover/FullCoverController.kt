@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.preference.PreferenceManager
 import code.name.monkey.retromusic.R
@@ -80,8 +81,21 @@ class FullCoverController(
      * art when [videoFrame] is null. Not called while a video's frame is still on its way, so
      * the previous colours stay instead of flashing the cover's.
      */
-    private val onColorSource: (songId: Long, videoFrame: Bitmap?) -> Unit,
+    private val onColorSource: (songId: Long, videoFrame: Bitmap?, isCanvas: Boolean) -> Unit,
 ) {
+    /** The container now holds a Spotify Canvas (true: shown whole, not cropped) or not. */
+    var onCanvasLayout: ((Boolean) -> Unit)? = null
+
+    /** The Spotify Canvas of the current song is (about to be) the cover of the player. */
+    var onCanvasShown: ((Boolean) -> Unit)? = null
+
+    /** How visible the Canvas is (0..1), so what is drawn over it can follow it. */
+    var onCanvasLevel: ((Float) -> Unit)? = null
+
+    private var canvasLayout = false
+    private var canvasShown = false
+    private var canvasLevel = 0f
+
     /**
      * [albumId] is the key of the video: the album id for Apple's album video, or a negative
      * [canvasKey] for the Spotify Canvas of one song ([song] is set then).
@@ -534,10 +548,44 @@ class FullCoverController(
         if (active != morphActive) applySheetMorph()
 
         updatePlayback()
+        updateCanvasState()
 
         if (queueMorphMode) applyQueueMorph()
         return videoLevel != target || coversMoving || posterMoving || waiting || needsSync() ||
             queueMorphMode
+    }
+
+    // ------------------------------------------------------------------ Spotify Canvas display
+
+    /**
+     * Apple's video fills the cover (cropped, "zoom"); a Spotify Canvas is shown whole ("fit"), in
+     * its own shape. The shape only changes while the content is swapped, i.e. while invisible.
+     */
+    private fun updateCanvasState() {
+        val layout = content?.video?.albumId?.let { isCanvasKey(it) } == true
+        if (layout != canvasLayout) {
+            canvasLayout = layout
+            applyFit(layout)
+            onCanvasLayout?.invoke(layout)
+        }
+        val shown = isFull && wanted?.albumId?.let { isCanvasKey(it) } == true
+        if (shown != canvasShown) {
+            canvasShown = shown
+            onCanvasShown?.invoke(shown)
+        }
+        val level = if (layout) container.alpha else 0f
+        if (level != canvasLevel) {
+            canvasLevel = level
+            onCanvasLevel?.invoke(level)
+        }
+    }
+
+    private fun applyFit(fit: Boolean) {
+        videoView.resizeMode =
+            if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        val scale = if (fit) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        posterView.scaleType = scale
+        ghost?.scaleType = scale
     }
 
     // ------------------------------------------------------------------ background colours
@@ -558,7 +606,7 @@ class FullCoverController(
         val source = if (want != null && frame != null) "video ${want.albumId}" else "cover ${current.id}"
         if (source == publishedColors) return
         publishedColors = source
-        onColorSource(current.id, frame)
+        onColorSource(current.id, frame, want?.albumId?.let { isCanvasKey(it) } == true)
     }
 
     // ------------------------------------------------------------------ poster
@@ -982,7 +1030,8 @@ class FullCoverController(
 
     private fun createGhost(panel: FrameLayout): ImageView {
         val view = ImageView(panel.context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP // same as the poster / video (zoom)
+            // same as the poster / video (zoom for Apple's video, fit for a Canvas)
+            scaleType = if (canvasLayout) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             pivotX = 0f
             pivotY = 0f

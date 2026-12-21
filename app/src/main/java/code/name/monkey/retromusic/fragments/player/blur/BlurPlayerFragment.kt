@@ -28,7 +28,9 @@ import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.view.GestureDetector
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
@@ -38,6 +40,8 @@ import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.ActionMenuView
+import code.name.monkey.retromusic.views.GlassHelper
+import code.name.monkey.retromusic.views.GlassLayer
 import code.name.monkey.retromusic.views.GlassPopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.children
@@ -106,6 +110,11 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         // Corner radius of the small cover
         const val COVER_CORNER_DP = 8f
 
+        // Where the video cover ends (fraction of the height, see fragment_blur.xml) and the corner
+        // of the glass under the controls while a Spotify Canvas is shown
+        const val FULL_COVER_BOTTOM = 0.575f
+        const val CANVAS_GLASS_CORNER_DP = 28
+
         // Gap between the end of the list (where its fade reaches zero) and the small cover
         const val LIST_BOTTOM_GAP_DP = 6f
     }
@@ -134,6 +143,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     override fun onSheetProgress(progress: Float, miniCard: View?) {
         fullCover?.applySheetProgress(progress, miniCard)
+        if (progress < 1f) resetChrome(animate = false) // closed: the controls are back next time
         val open = progress >= 1f
         if (open != sheetOpen) {
             sheetOpen = open
@@ -217,10 +227,12 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             covers = whichFragment(R.id.playerAlbumCoverFragment),
             onColorSource = ::onColorSource,
         )
+        setUpCanvas()
     }
 
-    private fun onColorSource(songId: Long, videoFrame: Bitmap?) {
+    private fun onColorSource(songId: Long, videoFrame: Bitmap?, isCanvas: Boolean) {
         videoColors = videoFrame != null
+        videoIsCanvas = videoFrame != null && isCanvas
         coverColorsSongId = songId
         videoFrameColor = videoFrame?.let { bottomColorOf(it) }
         if (videoFrame != null) {
@@ -236,8 +248,159 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     private var videoFrameColor: Int? = null
 
     private fun updateSolidBackground() {
-        val color = if (videoColors && !queueMode) videoFrameColor else null
+        // A Spotify Canvas has no colour of its own: the glass layer (updateCanvasGlass) takes
+        // the place of the flat colour, so nothing but black is behind the video.
+        val color = when {
+            !videoColors || queueMode -> null
+            videoIsCanvas -> Color.BLACK
+            else -> videoFrameColor
+        }
         _binding?.liquidBackground?.setSolidColor(color)
+    }
+
+    // ------------------------------------------------------------------ Spotify Canvas
+    //
+    // Apple's video fills the cover (cropped). A Spotify Canvas is shown whole instead: the cover
+    // area grows to the full screen, the video is fitted into it, and a glass layer sits behind
+    // the controls. A tap on the video slides the transport row and the bottom icons away and
+    // lets the title, artist, favourite/more buttons and the progress bar sink to the bottom.
+
+    private var videoIsCanvas = false
+    private var canvasLayout = false // the container holds a Canvas (shown whole)
+    private var canvasShown = false // the Canvas of the song is the cover right now
+    private var canvasLevel = 0f // how visible it is
+    private var canvasGlass: GlassLayer? = null
+
+    private var chromeHidden = false
+    private var chromeProgress = 0f // 0 = controls shown, 1 = hidden
+    private var chromeShift = 0f // how far the upper group sinks (px)
+    private var chromeAnimator: ValueAnimator? = null
+
+    private fun px(dp: Float) = dp * resources.displayMetrics.density
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun setUpCanvas() {
+        val b = _binding ?: return
+        val controller = fullCover ?: return
+        controller.onCanvasLayout = { on ->
+            canvasLayout = on
+            _binding?.let { bb ->
+                bb.fullCoverContainer?.fadeEnabled = !on
+                bb.fullCoverBottomGuideline?.setGuidelinePercent(if (on) 1f else FULL_COVER_BOTTOM)
+            }
+            updateCanvasGlass()
+        }
+        controller.onCanvasShown = { on ->
+            canvasShown = on
+            if (!on) resetChrome(animate = false)
+            updateCanvasGlass()
+        }
+        controller.onCanvasLevel = { level ->
+            canvasLevel = level
+            updateCanvasGlass()
+        }
+        // One tap on the video (not on a button) hides / shows the controls. The detector only
+        // watches: the pager still gets its swipes, the buttons their clicks.
+        val detector = GestureDetector(
+            requireContext(),
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    if (canvasShown && !queueMode) setChromeHidden(!chromeHidden, animate = true)
+                    return false
+                }
+            }
+        )
+        val watch = View.OnTouchListener { _, event ->
+            detector.onTouchEvent(event)
+            false
+        }
+        b.root.setOnTouchListener(watch)
+        val covers: PlayerAlbumCoverFragment = whichFragment(R.id.playerAlbumCoverFragment)
+        covers.view?.findViewById<View>(R.id.viewPager)?.setOnTouchListener(watch)
+    }
+
+    /** Glass over the controls while the Canvas is shown; the flat dark fade once they are hidden. */
+    private fun updateCanvasGlass() {
+        val b = _binding ?: return
+        val host = b.canvasGlassHost ?: return
+        val scrim = b.canvasScrim ?: return
+        val level = if (canvasLayout && canvasShown && !queueMode) canvasLevel else 0f
+        val glassAlpha = level * (1f - chromeProgress)
+        val scrimAlpha = level * chromeProgress
+        if (glassAlpha > 0f && canvasGlass == null) {
+            val backdrop = b.fullCoverContainer ?: return
+            canvasGlass = GlassHelper.syncRounded(
+                host, backdrop, true, CANVAS_GLASS_CORNER_DP, raiseContent = false
+            )?.apply {
+                pageColor = Color.BLACK // the video is dark behind it: light ink and rim
+                baseColor = Color.BLACK
+            }
+        }
+        host.alpha = glassAlpha
+        host.visibility = if (glassAlpha > 0f) View.VISIBLE else View.GONE
+        scrim.alpha = scrimAlpha
+        scrim.visibility = if (scrimAlpha > 0f) View.VISIBLE else View.GONE
+    }
+
+    private fun canvasUpperViews(): List<View> {
+        val b = _binding ?: return emptyList()
+        return playbackControlsFragment.canvasUpperViews() +
+            listOfNotNull(b.favoriteCircleButton, b.moreCircleButton)
+    }
+
+    private fun setChromeHidden(hidden: Boolean, animate: Boolean) {
+        val b = _binding ?: return
+        if (chromeHidden == hidden && chromeAnimator == null) return
+        chromeHidden = hidden
+        chromeAnimator?.cancel()
+        chromeAnimator = null
+        if (hidden && chromeProgress == 0f) {
+            // the upper group sinks until the time labels reach the bottom edge of the icon row
+            val timesBottom = playbackControlsFragment.progressBottomOnScreen()
+            val loc = IntArray(2)
+            b.playerToolbar.getLocationOnScreen(loc)
+            val toolbarBottom = loc[1] + b.playerToolbar.height
+            chromeShift = if (timesBottom == null) px(150f)
+            else (toolbarBottom - timesBottom - px(4f)).coerceAtLeast(0f)
+        }
+        val target = if (hidden) 1f else 0f
+        if (!animate) {
+            applyChrome(target)
+            return
+        }
+        chromeAnimator = ValueAnimator.ofFloat(chromeProgress, target).apply {
+            duration = 320L
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { applyChrome(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (chromeAnimator === animation) chromeAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
+    private fun resetChrome(animate: Boolean) {
+        if (!chromeHidden && chromeProgress == 0f) return
+        setChromeHidden(false, animate)
+    }
+
+    private fun applyChrome(p: Float) {
+        val b = _binding ?: return
+        chromeProgress = p
+        canvasUpperViews().forEach { it.translationY = chromeShift * p }
+        val gone = p >= 1f
+        val lowerShift = px(72f) * p
+        playbackControlsFragment.canvasLowerViews().forEach {
+            it.alpha = 1f - p
+            it.translationY = lowerShift
+            it.visibility = if (gone) View.INVISIBLE else View.VISIBLE
+        }
+        // The icon row only slides (its alpha belongs to the sheet animation)
+        b.playerToolbar.translationY = (b.playerToolbar.height + px(56f)) * p
+        b.playerToolbar.visibility = if (gone) View.INVISIBLE else View.VISIBLE
+        updateCanvasGlass()
     }
 
     /**
@@ -633,6 +796,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         if (show) {
             // The queue needs at least one song
             if (MusicPlayerRemote.playingQueue.isEmpty()) return
+            resetChrome(animate = false)
             queueMode = true
             updateSolidBackground()
             queueSettled = false
@@ -1214,6 +1378,15 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         forgetCoverArt()
         coverColorsSongId = -1L
         videoColors = false
+        chromeAnimator?.cancel()
+        chromeAnimator = null
+        chromeHidden = false
+        chromeProgress = 0f
+        canvasGlass = null
+        canvasLayout = false
+        canvasShown = false
+        canvasLevel = 0f
+        videoIsCanvas = false
         fullCover?.release()
         fullCover = null
         super.onDestroyView()
