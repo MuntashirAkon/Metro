@@ -152,6 +152,10 @@ class HomeFragment :
         }
 
         checkForMargins()
+        libraryViewModel.getFabMargin().observe(viewLifecycleOwner) {
+            view.removeCallbacks(marginsRunnable)
+            view.postDelayed(marginsRunnable, 120)
+        }
 
         if (!pageBuilt) {
             // first time only: everything below survives while other pages are open
@@ -590,8 +594,26 @@ class HomeFragment :
     private fun checkForMargins() {
         if (mainActivity.isBottomNavVisible) {
             binding.recyclerView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = dip(R.dimen.bottom_nav_height)
+                bottomMargin = if (PreferenceUtil.glassEnabled) {
+                    // Glass bar: the page goes on under the floating bar and mini player, so the
+                    // last section needs room to scroll up clear of both.
+                    val inset = ViewCompat.getRootWindowInsets(binding.recyclerView)
+                        ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    dip(R.dimen.bottom_nav_mini_player_height) + inset
+                } else {
+                    dip(R.dimen.bottom_nav_height)
+                }
             }
+        }
+    }
+
+    private val marginsRunnable = Runnable { if (_binding != null) checkForMargins() }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && _binding != null) {
+            checkForMargins()
+            binding.recyclerView.post { if (_binding != null) checkForMargins() }
         }
     }
 

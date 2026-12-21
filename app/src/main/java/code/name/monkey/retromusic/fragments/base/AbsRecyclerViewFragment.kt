@@ -140,6 +140,12 @@ abstract class AbsRecyclerViewFragment<A : RecyclerView.Adapter<*>, LM : Recycle
         initLayoutManager()
         initAdapter()
         checkForMargins()
+        // The bar and the mini player change (a song starts, a detail page opens and closes):
+        // the room kept under the list follows them, also while this page is kept hidden.
+        libraryViewModel.getFabMargin().observe(viewLifecycleOwner) {
+            view.removeCallbacks(marginsRunnable)
+            view.postDelayed(marginsRunnable, 120)
+        }
         setUpRecyclerView()
         setUpSearchBar()
         setUpHeaderRow()
@@ -352,6 +358,17 @@ abstract class AbsRecyclerViewFragment<A : RecyclerView.Adapter<*>, LM : Recycle
     private fun checkIsEmpty() {
         binding.emptyText.setText(emptyMessage)
         binding.empty.isVisible = adapter!!.itemCount == 0
+    }
+
+    private val marginsRunnable = Runnable { if (_binding != null) checkForMargins() }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        // shown again from the kept pages: the bar/player may have changed while it was hidden
+        if (!hidden && _binding != null) {
+            checkForMargins()
+            binding.recyclerView.post { if (_binding != null) checkForMargins() }
+        }
     }
 
     private var defaultBottomPadding = -1

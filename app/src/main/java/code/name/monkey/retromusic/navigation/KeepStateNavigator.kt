@@ -64,11 +64,21 @@ class KeepStateNavigator(
                 navOptions.anim({ popExitAnim }, R.anim.retro_fragment_close_exit)
             )
             state.push(entry)
-            show(
-                entry,
-                if (first) 0 else navOptions.anim({ enterAnim }, R.anim.retro_fragment_open_enter),
-                if (first) 0 else navOptions.anim({ exitAnim }, R.anim.retro_fragment_open_exit)
-            )
+            if (entry.destination.id in tabIds) {
+                // Switching bottom bar pages: always the same quick fade through, whatever the
+                // bar's own options say (the pages' own transitions are cleared in show()).
+                show(
+                    entry,
+                    if (first) 0 else R.anim.tab_switch_enter,
+                    if (first) 0 else R.anim.tab_switch_exit
+                )
+            } else {
+                show(
+                    entry,
+                    if (first) 0 else navOptions.anim({ enterAnim }, R.anim.retro_fragment_open_enter),
+                    if (first) 0 else navOptions.anim({ exitAnim }, R.anim.retro_fragment_open_exit)
+                )
+            }
         }
     }
 
