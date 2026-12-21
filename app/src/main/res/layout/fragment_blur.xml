@@ -169,17 +169,15 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/coverTopGuideline" />
 
-    <!-- Spotify Canvas only: a glass layer over the lower part of the video instead of the flat
-         background colour. Filled with a GlassLayer from code (BlurPlayerFragment.updateCanvasGlass). -->
+    <!-- Spotify Canvas only: a glass layer over the lower part of the video (edge to edge, square
+         corners) instead of the flat background colour. Filled with a GlassLayer from code (BlurPlayerFragment.updateCanvasGlass). -->
     <FrameLayout
         android:id="@+id/canvasGlassHost"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
         android:alpha="0"
         android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@id/playerToolbar"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="@id/playbackControlsFragment" />

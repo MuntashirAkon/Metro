@@ -110,10 +110,9 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         // Corner radius of the small cover
         const val COVER_CORNER_DP = 8f
 
-        // Where the video cover ends (fraction of the height, see fragment_blur.xml) and the corner
-        // of the glass under the controls while a Spotify Canvas is shown
+        // Where the video cover ends (fraction of the height, see fragment_blur.xml); a Spotify
+        // Canvas moves it to the bottom of the screen
         const val FULL_COVER_BOTTOM = 0.575f
-        const val CANVAS_GLASS_CORNER_DP = 28
 
         // Gap between the end of the list (where its fade reaches zero) and the small cover
         const val LIST_BOTTOM_GAP_DP = 6f
@@ -260,10 +259,11 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     // ------------------------------------------------------------------ Spotify Canvas
     //
-    // Apple's video fills the cover (cropped). A Spotify Canvas is shown whole instead: the cover
-    // area grows to the full screen, the video is fitted into it, and a glass layer sits behind
-    // the controls. A tap on the video slides the transport row and the bottom icons away and
-    // lets the title, artist, favourite/more buttons and the progress bar sink to the bottom.
+    // Apple's video fills the upper part of the screen. A Spotify Canvas fills the whole screen
+    // (like Spotify, a little of it is cropped) with a square-cornered glass layer behind the
+    // controls, flush with the sides and the bottom. A tap on the video slides the transport row
+    // and the bottom icons away, fades the rest, and lets only the title, artist and the progress
+    // bar sink to the bottom.
 
     private var videoIsCanvas = false
     private var canvasLayout = false // the container holds a Canvas (shown whole)
@@ -330,7 +330,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         if (glassAlpha > 0f && canvasGlass == null) {
             val backdrop = b.fullCoverContainer ?: return
             canvasGlass = GlassHelper.syncRounded(
-                host, backdrop, true, CANVAS_GLASS_CORNER_DP, raiseContent = false
+                host, backdrop, true, 0, raiseContent = false // square: it runs edge to edge
             )?.apply {
                 pageColor = Color.BLACK // the video is dark behind it: light ink and rim
                 baseColor = Color.BLACK
@@ -342,9 +342,10 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         scrim.visibility = if (scrimAlpha > 0f) View.VISIBLE else View.GONE
     }
 
-    private fun canvasUpperViews(): List<View> {
+    // Fade away when the controls are hidden (they do not move)
+    private fun canvasFadeViews(): List<View> {
         val b = _binding ?: return emptyList()
-        return playbackControlsFragment.canvasUpperViews() +
+        return playbackControlsFragment.canvasFadeViews() +
             listOfNotNull(b.favoriteCircleButton, b.moreCircleButton)
     }
 
@@ -355,13 +356,13 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         chromeAnimator?.cancel()
         chromeAnimator = null
         if (hidden && chromeProgress == 0f) {
-            // the upper group sinks until the time labels reach the bottom edge of the icon row
-            val timesBottom = playbackControlsFragment.progressBottomOnScreen()
+            // title, artist and bar sink until the bar sits just above the bottom edge (Spotify)
+            val barCenter = playbackControlsFragment.progressCenterOnScreen()
             val loc = IntArray(2)
             b.playerToolbar.getLocationOnScreen(loc)
             val toolbarBottom = loc[1] + b.playerToolbar.height
-            chromeShift = if (timesBottom == null) px(150f)
-            else (toolbarBottom - timesBottom - px(4f)).coerceAtLeast(0f)
+            chromeShift = if (barCenter == null) px(200f)
+            else (toolbarBottom - px(20f) - barCenter).coerceAtLeast(0f)
         }
         val target = if (hidden) 1f else 0f
         if (!animate) {
@@ -389,8 +390,12 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     private fun applyChrome(p: Float) {
         val b = _binding ?: return
         chromeProgress = p
-        canvasUpperViews().forEach { it.translationY = chromeShift * p }
+        playbackControlsFragment.canvasUpperViews().forEach { it.translationY = chromeShift * p }
         val gone = p >= 1f
+        canvasFadeViews().forEach {
+            it.alpha = 1f - p
+            it.visibility = if (gone) View.INVISIBLE else View.VISIBLE
+        }
         val lowerShift = px(72f) * p
         playbackControlsFragment.canvasLowerViews().forEach {
             it.alpha = 1f - p

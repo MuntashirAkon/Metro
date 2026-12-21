@@ -25,7 +25,6 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.preference.PreferenceManager
 import code.name.monkey.retromusic.R
@@ -83,7 +82,7 @@ class FullCoverController(
      */
     private val onColorSource: (songId: Long, videoFrame: Bitmap?, isCanvas: Boolean) -> Unit,
 ) {
-    /** The container now holds a Spotify Canvas (true: shown whole, not cropped) or not. */
+    /** The container now holds a Spotify Canvas (true: it fills the whole screen) or not. */
     var onCanvasLayout: ((Boolean) -> Unit)? = null
 
     /** The Spotify Canvas of the current song is (about to be) the cover of the player. */
@@ -558,14 +557,13 @@ class FullCoverController(
     // ------------------------------------------------------------------ Spotify Canvas display
 
     /**
-     * Apple's video fills the cover (cropped, "zoom"); a Spotify Canvas is shown whole ("fit"), in
-     * its own shape. The shape only changes while the content is swapped, i.e. while invisible.
+     * Tells the player what is in the container: a Spotify Canvas fills the whole screen (like in
+     * Spotify), Apple's video only the upper part. Changes only while the content is swapped.
      */
     private fun updateCanvasState() {
         val layout = content?.video?.albumId?.let { isCanvasKey(it) } == true
         if (layout != canvasLayout) {
             canvasLayout = layout
-            applyFit(layout)
             onCanvasLayout?.invoke(layout)
         }
         val shown = isFull && wanted?.albumId?.let { isCanvasKey(it) } == true
@@ -578,14 +576,6 @@ class FullCoverController(
             canvasLevel = level
             onCanvasLevel?.invoke(level)
         }
-    }
-
-    private fun applyFit(fit: Boolean) {
-        videoView.resizeMode =
-            if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        val scale = if (fit) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-        posterView.scaleType = scale
-        ghost?.scaleType = scale
     }
 
     // ------------------------------------------------------------------ background colours
@@ -1030,8 +1020,7 @@ class FullCoverController(
 
     private fun createGhost(panel: FrameLayout): ImageView {
         val view = ImageView(panel.context).apply {
-            // same as the poster / video (zoom for Apple's video, fit for a Canvas)
-            scaleType = if (canvasLayout) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.CENTER_CROP // same as the poster / video (zoom)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             pivotX = 0f
             pivotY = 0f
