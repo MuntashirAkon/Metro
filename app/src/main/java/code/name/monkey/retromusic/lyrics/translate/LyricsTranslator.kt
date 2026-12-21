@@ -182,7 +182,8 @@ object LyricsTranslator {
                     lastError = UnisonLyricsEngine.lastError.trim()
                     return@withContext null
                 }
-                save(context, song, lyrics, result)
+                // Lines left out because Google failed too: shown, but not saved, so a retry fills them
+                if (!UnisonLyricsEngine.lastWasPartial) save(context, song, lyrics, result)
                 return@withContext result
             }
             if (PreferenceUtil.lyricsGoogleMode) {

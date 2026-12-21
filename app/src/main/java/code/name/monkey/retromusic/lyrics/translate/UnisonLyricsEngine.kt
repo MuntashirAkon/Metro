@@ -51,6 +51,13 @@ object UnisonLyricsEngine {
     @Volatile
     var lastError: String = ""
 
+    /**
+     * True when the last answer has lines left out because the Google fallback failed. What
+     * there is still shows, but it is not saved, so the next try asks again for the rest.
+     */
+    @Volatile
+    var lastWasPartial: Boolean = false
+
     /** What Unison said about one line sent. */
     private class Row(val translation: String?, val romanization: String?, val needsTranslation: Boolean)
 
@@ -70,6 +77,7 @@ object UnisonLyricsEngine {
      */
     suspend fun translate(lyrics: WordLyrics, target: String, googleFallback: Boolean): List<String?>? {
         lastError = ""
+        lastWasPartial = false
         val language = target.trim()
         if (language.isBlank()) return null
         val slots = GoogleLyricsEngine.slotsOf(lyrics)
@@ -107,11 +115,15 @@ object UnisonLyricsEngine {
                 val indexes = missing.toList()
                 val answer = GoogleLyricsEngine.translate(WordLyrics(indexes.map { lyrics.lines[it] }), language)
                 if (answer == null) {
-                    lastError = withGoogleError()
-                    // A song only partly translated would be saved as it is: better to fail and retry
-                    return null
+                    // Nothing from Unison either: fail. Otherwise show what Unison gave, unsaved.
+                    if (reply == null) {
+                        lastError = withGoogleError()
+                        return null
+                    }
+                    lastWasPartial = true
+                } else {
+                    indexes.forEachIndexed { k, line -> fallback[line] = answer.getOrNull(k) }
                 }
-                indexes.forEachIndexed { k, line -> fallback[line] = answer.getOrNull(k) }
             }
         }
         lastError = ""
@@ -140,6 +152,7 @@ object UnisonLyricsEngine {
     ): GoogleLyricsEngine.Spelling? = withContext(Dispatchers.IO) {
         cachedSpelling(context, song, lyrics)?.let { return@withContext it }
         lastError = ""
+        lastWasPartial = false
         val slots = GoogleLyricsEngine.slotsOf(lyrics)
         if (slots.none { GoogleLyricsEngine.hasNonLatinLetters(it.text) }) return@withContext null
 
@@ -166,12 +179,16 @@ object UnisonLyricsEngine {
                 val indexes = missing.toList()
                 val answer = GoogleLyricsEngine.romanizeUncached(WordLyrics(indexes.map { lyrics.lines[it] }))
                 if (answer == null) {
-                    lastError = withGoogleError()
-                    return@withContext null
-                }
-                indexes.forEachIndexed { k, line ->
-                    main[line] = answer.main.getOrNull(k)
-                    background[line] = answer.background.getOrNull(k)
+                    if (reply == null) {
+                        lastError = withGoogleError()
+                        return@withContext null
+                    }
+                    lastWasPartial = true
+                } else {
+                    indexes.forEachIndexed { k, line ->
+                        main[line] = answer.main.getOrNull(k)
+                        background[line] = answer.background.getOrNull(k)
+                    }
                 }
             }
         }
@@ -181,7 +198,7 @@ object UnisonLyricsEngine {
         }
         lastError = ""
         val spelling = GoogleLyricsEngine.Spelling(main.toList(), background.toList())
-        GoogleLyricsEngine.saveSpelling(context, song, lyrics, spelling, CACHE_TAG)
+        if (!lastWasPartial) GoogleLyricsEngine.saveSpelling(context, song, lyrics, spelling, CACHE_TAG)
         spelling
     }
 
