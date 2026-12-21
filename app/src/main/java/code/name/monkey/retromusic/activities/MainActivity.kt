@@ -23,7 +23,9 @@ import android.provider.MediaStore
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.Navigator
 import androidx.navigation.contains
+import androidx.navigation.fragment.FragmentNavigator
 import androidx.navigation.ui.setupWithNavController
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.activities.base.AbsSlidingMusicPanelActivity
@@ -33,6 +35,7 @@ import code.name.monkey.retromusic.helper.SearchQueryHelper.getSongs
 import code.name.monkey.retromusic.interfaces.IScrollHelper
 import code.name.monkey.retromusic.model.CategoryInfo
 import code.name.monkey.retromusic.model.Song
+import code.name.monkey.retromusic.navigation.KeepStateNavigator
 import code.name.monkey.retromusic.repository.PlaylistSongsLoader
 import code.name.monkey.retromusic.service.MusicService
 import code.name.monkey.retromusic.util.PreferenceUtil
@@ -98,7 +101,16 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
                 } else categoryInfo.category.id
             )
         }
+        // the bottom bar pages are built once, behind the splash screen, and kept until the app closes
+        val navigator = navController.navigatorProvider
+            .getNavigator<Navigator<FragmentNavigator.Destination>>("fragment") as KeepStateNavigator
+        navigator.tabIds = PreferenceUtil.libraryCategory
+            .filter { it.visible }
+            .take(5)
+            .map { it.category.id }
+            .toSet()
         navController.graph = navGraph
+        navigator.preloadTabs(navGraph)
         navigationView.setupWithNavController(navController)
         
         // Scroll Fragment to top

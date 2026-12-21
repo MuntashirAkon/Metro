@@ -83,7 +83,8 @@ class SearchFragment : AbsMainActivityFragment(R.layout.fragment_search),
                     binding.clearText.isGone = true
                 }
             }
-            focusAndShowKeyboard()
+            // no keyboard while the page is only being preloaded
+            if (!isHidden) focusAndShowKeyboard()
         }
         binding.keyboardPopup.apply {
             accentColor()
@@ -247,6 +248,13 @@ class SearchFragment : AbsMainActivityFragment(R.layout.fragment_search),
                 binding.searchView.setText(spokenText)
             }
         }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && _binding != null) {
+            if (binding.searchView.text.isNullOrEmpty()) binding.searchView.focusAndShowKeyboard()
+        }
+    }
 
     override fun onResume() {
         super.onResume()

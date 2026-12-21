@@ -621,6 +621,15 @@ class DetailListFragment : AbsMainActivityFragment(R.layout.fragment_playlist_de
         _binding = null
     }
 
+    // the page is kept while others are opened on top, which may take the action bar from it
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            mainActivity.setSupportActionBar(binding.toolbar)
+            binding.toolbar.setNavigationOnClickListener { findNavController().navigateUp() }
+        }
+    }
+
     override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {
         inflater.inflate(R.menu.menu_clear_history, menu)
         if (showClearHistoryOption) {

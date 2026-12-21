@@ -140,6 +140,15 @@ class ListeningStatsFragment : AbsMainActivityFragment(R.layout.fragment_listeni
         else getString(R.string.stats_duration_m, minutes)
     }
 
+    // the page is kept while others are opened on top, which may take the action bar from it
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            mainActivity.setSupportActionBar(binding.toolbar)
+            binding.toolbar.setNavigationOnClickListener { findNavController().navigateUp() }
+        }
+    }
+
     override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {
     }
 

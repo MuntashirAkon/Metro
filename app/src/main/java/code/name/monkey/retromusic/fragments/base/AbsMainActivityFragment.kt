@@ -55,7 +55,7 @@ abstract class AbsMainActivityFragment(@LayoutRes layout: Int) : AbsMusicService
         super.onViewCreated(view, savedInstanceState)
         if (registersMenuProvider) {
             val menuHost: MenuHost = requireActivity() as MenuHost
-            menuHost.addMenuProvider(this, viewLifecycleOwner, Lifecycle.State.STARTED)
+            menuHost.addMenuProvider(this, viewLifecycleOwner, Lifecycle.State.RESUMED)
         }
     }
 

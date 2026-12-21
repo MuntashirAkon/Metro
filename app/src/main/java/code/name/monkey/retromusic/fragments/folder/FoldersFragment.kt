@@ -115,16 +115,18 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
         setUpRecyclerView()
         setUpAdapter()
         setUpTitle()
-        requireActivity().onBackPressedDispatcher.addCallback(
-            viewLifecycleOwner,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (!handleBackPress()) {
-                        remove()
-                        requireActivity().onBackPressedDispatcher.onBackPressed()
-                    }
+        // the page stays alive while hidden, so it must only take "back" while it is on screen
+        val callback = object : OnBackPressedCallback(!isHidden) {
+            override fun handleOnBackPressed() {
+                if (!handleBackPress()) {
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
+                    isEnabled = !isHidden
                 }
-            })
+            }
+        }
+        backCallback = callback
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
         if (savedInstanceState == null) {
             switchToFileAdapter()
             setCrumb(
@@ -149,6 +151,19 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
         super.onSaveInstanceState(outState)
         if (_binding != null) {
             outState.putParcelable(CRUMBS, binding.breadCrumbs.stateWrapper)
+        }
+    }
+
+    private var backCallback: OnBackPressedCallback? = null
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        backCallback?.isEnabled = !hidden
+        if (!hidden && view != null) {
+            // another page may have taken the action bar while this one was hidden
+            mainActivity.setSupportActionBar(toolbar)
+            mainActivity.supportActionBar?.title = null
+            setUpTitle()
         }
     }
 
