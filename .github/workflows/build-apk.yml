@@ -48,6 +48,16 @@ jobs:
               -dname "CN=Metro, OU=App, O=App, L=Cairo, S=Cairo, C=EG"
           fi
 
+      - name: Build TagLib
+        run: |
+          git clone --depth 1 -b 1.0.0-alpha17 --recurse-submodules --shallow-submodules https://github.com/Kyant0/taglib.git /tmp/taglib
+          cd /tmp/taglib
+          rm -f local.properties
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/app/libs"
+          cp build/outputs/aar/*release.aar "$GITHUB_WORKSPACE/app/libs/taglib.aar"
+
       - name: Build Release APK
         run: ./gradlew assembleRelease --stacktrace
 
