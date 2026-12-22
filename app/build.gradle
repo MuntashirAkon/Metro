@@ -122,6 +122,8 @@ dependencies {
     implementation "dev.chrisbanes.insetter:insetter:0.6.1"
 
     implementation 'com.github.Adonai:jaudiotagger:2.3.15'
+    // Tag editing (native TagLib). Newer releases need Kotlin 2
+    implementation 'com.github.Kyant0:taglib:1.0.0-alpha17'
     implementation 'com.r0adkll:slidableactivity:2.1.0'
     implementation 'com.heinrichreimersoftware:material-intro:2.0.0'
     implementation 'com.github.dhaval2404:imagepicker:2.1'

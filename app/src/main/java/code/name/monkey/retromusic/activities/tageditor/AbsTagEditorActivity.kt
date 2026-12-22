@@ -22,7 +22,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.animation.OvershootInterpolator
@@ -45,16 +44,14 @@ import code.name.monkey.retromusic.extensions.showToast
 import code.name.monkey.retromusic.model.ArtworkInfo
 import code.name.monkey.retromusic.model.AudioTagInfo
 import code.name.monkey.retromusic.repository.Repository
+import code.name.monkey.retromusic.util.AudioTags
 import code.name.monkey.retromusic.util.logD
-import code.name.monkey.retromusic.util.logE
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jaudiotagger.audio.AudioFile
-import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.koin.android.ext.android.inject
 import java.io.File
@@ -97,152 +94,52 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
                 .show()
                 .colorButtons()
 
+    /** The tags of the first song, read once. */
+    private val tags by lazy { songPaths?.firstOrNull()?.let { AudioTags.read(it) } }
+
     internal val albumArtist: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ALBUM_ARTIST)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ALBUM_ARTIST)
 
     protected val songTitle: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.TITLE)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.TITLE)
+
     protected val composer: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.COMPOSER)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.COMPOSER)
 
     protected val albumTitle: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ALBUM)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ALBUM)
 
     protected val artistName: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ARTIST)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ARTIST)
 
     protected val albumArtistName: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ALBUM_ARTIST)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ALBUM_ARTIST)
 
     protected val genreName: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.GENRE)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.GENRE)
 
     protected val songYear: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.YEAR)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.YEAR)
 
     protected val trackNumber: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.TRACK)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.TRACK)
 
     protected val discNumber: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.DISC_NO)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.DISC_NO)
 
     protected val trackTotal: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.TRACK_TOTAL)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.TRACK_TOTAL)
 
     protected val discTotal: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.DISC_TOTAL)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.DISC_TOTAL)
 
     protected val lyrics: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.LYRICS)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.LYRICS)
 
     protected val albumArt: Bitmap?
         get() {
-            try {
-                val artworkTag = getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.firstArtwork
-                if (artworkTag != null) {
-                    val artworkBinaryData = artworkTag.binaryData
-                    return BitmapFactory.decodeByteArray(
-                        artworkBinaryData,
-                        0,
-                        artworkBinaryData.size
-                    )
-                }
-                return null
-            } catch (e: Exception) {
-                logE(e)
-                return null
-            }
+            val data = songPaths?.firstOrNull()?.let { AudioTags.cover(it) } ?: return null
+            return BitmapFactory.decodeByteArray(data, 0, data.size)
         }
 
     private val pickArtworkImage =
@@ -416,20 +313,6 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
         }
     }
 
-    private lateinit var audioFile: AudioFile
-
-    private fun getAudioFile(path: String): AudioFile {
-        return try {
-            if (!this::audioFile.isInitialized) {
-                audioFile = AudioFileIO.read(File(path))
-            }
-            audioFile
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not read audio file $path", e)
-            AudioFile()
-        }
-    }
-
     private fun writeToFiles(songUris: List<Uri>, cacheFiles: List<File?>) {
         val paths = getSongPaths()
         lifecycleScope.launch {
@@ -452,7 +335,6 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
     companion object {
         const val EXTRA_ID = "extra_id"
         const val EXTRA_PALETTE = "extra_palette"
-        private val TAG = AbsTagEditorActivity::class.java.simpleName
         private const val REQUEST_CODE_SELECT_IMAGE = 1000
     }
 }

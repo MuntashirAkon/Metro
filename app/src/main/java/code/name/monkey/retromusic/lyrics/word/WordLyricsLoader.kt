@@ -17,10 +17,9 @@ import android.os.Environment
 import android.util.Log
 import code.name.monkey.retromusic.lyrics.download.LyricsStore
 import code.name.monkey.retromusic.model.Song
+import code.name.monkey.retromusic.util.AudioTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jaudiotagger.audio.AudioFileIO
-import org.jaudiotagger.tag.FieldKey
 import java.io.File
 
 /**
@@ -70,10 +69,5 @@ object WordLyricsLoader {
         null
     }
 
-    private fun readTag(audio: File): String? = try {
-        AudioFileIO.read(audio).tagOrCreateDefault.getFirst(FieldKey.LYRICS)
-    } catch (e: Exception) {
-        Log.w(TAG, "Cannot read the lyrics tag", e)
-        null
-    }
+    private fun readTag(audio: File): String? = AudioTags.lyrics(audio.path)
 }

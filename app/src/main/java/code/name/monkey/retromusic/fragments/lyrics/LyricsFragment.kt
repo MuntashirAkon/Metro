@@ -49,6 +49,7 @@ import code.name.monkey.retromusic.lyrics.word.WordLyricsLoader
 import code.name.monkey.retromusic.model.AudioTagInfo
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.util.FileUtils
+import code.name.monkey.retromusic.util.AudioTags
 import code.name.monkey.retromusic.util.LyricUtil
 import code.name.monkey.retromusic.util.UriUtil
 import com.afollestad.materialdialogs.input.input
@@ -56,7 +57,6 @@ import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import java.io.File
 import java.io.FileOutputStream
@@ -214,13 +214,7 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
 
     @SuppressLint("CheckResult")
     private fun editNormalLyrics(lyrics: String? = null) {
-        val file = File(song.data)
-        val content = lyrics ?: try {
-            AudioFileIO.read(file).tagOrCreateDefault.getFirst(FieldKey.LYRICS)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            ""
-        }
+        val content = lyrics ?: AudioTags.lyrics(song.data).orEmpty()
 
         val song = song
 
@@ -328,13 +322,7 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
     }
 
     private fun loadNormalLyrics() {
-        val file = File(song.data)
-        val lyrics = try {
-            AudioFileIO.read(file).tagOrCreateDefault.getFirst(FieldKey.LYRICS)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            ""
-        }
+        val lyrics = AudioTags.lyrics(song.data).orEmpty()
         binding.normalLyrics.isVisible = !lyrics.isNullOrEmpty()
         binding.noLyricsFound.isVisible = lyrics.isNullOrEmpty()
         binding.normalLyrics.text = lyrics
