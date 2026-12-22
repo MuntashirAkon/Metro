@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="effects_original">Original</string>
+    <string name="effects_slowed_reverb">Slowed + Reverb</string>
+    <string name="effects_speed_up">Speed Up</string>
+    <string name="effects_speed">Speed</string>
+    <string name="effects_pitch">Pitch</string>
+    <string name="effects_reverb">Reverb</string>
+    <string name="effects_8d">8D</string>
+    <string name="effects_echo">Echo</string>
+    <string name="effects_reset">Reset</string>
+    <string name="effects_off">Off</string>
+    <string name="effects_reverb_unsupported">Reverb isn\'t available on this device</string>
+</resources>

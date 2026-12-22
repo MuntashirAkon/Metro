@@ -13,6 +13,8 @@
  */
 package code.name.monkey.retromusic.service
 
+import code.name.monkey.retromusic.repository.RealSongRepository
+import code.name.monkey.retromusic.repository.SongRepository
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -62,6 +64,8 @@ import code.name.monkey.retromusic.helper.ShuffleHelper.makeShuffleList
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.model.Song.Companion.emptySong
 import code.name.monkey.retromusic.model.smartplaylist.AbsSmartPlaylist
+import code.name.monkey.retromusic.db.toPlayCount
+import code.name.monkey.retromusic.repository.RealRepository
 import code.name.monkey.retromusic.providers.HistoryStore
 import code.name.monkey.retromusic.providers.MusicPlaybackQueueStore
 import code.name.monkey.retromusic.providers.SongPlayCountStore
@@ -73,6 +77,7 @@ import code.name.monkey.retromusic.service.playback.Playback.PlaybackCallbacks
 import code.name.monkey.retromusic.util.MusicUtil
 import code.name.monkey.retromusic.util.MusicUtil.toggleFavorite
 import code.name.monkey.retromusic.util.PackageValidator
+import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.PreferenceUtil.crossFadeDuration
 import code.name.monkey.retromusic.util.PreferenceUtil.isAlbumArtOnLockScreen
 import code.name.monkey.retromusic.util.PreferenceUtil.isBluetoothSpeaker
@@ -639,11 +644,19 @@ class MusicService : MediaBrowserServiceCompat(),
                 playbackManager.setPlaybackSpeedPitch(playbackSpeed, playbackPitch)
             }
 
-            CROSS_FADE_DURATION -> {
+            EFFECT_REVERB, EFFECT_EIGHT_D, EFFECT_ECHO -> {
+                SpatialFx.setLevels(
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectReverb,
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectEightD,
+                    code.name.monkey.retromusic.util.PreferenceUtil.effectEcho
+                )
+            }
+
+            CROSS_FADE_DURATION, AUTO_MIX -> {
                 val progress = songProgressMillis
                 val wasPlaying = isPlaying
 
-                if (playbackManager.maybeSwitchToCrossFade(crossFadeDuration)) {
+                if (playbackManager.maybeSwitchToCrossFade(PreferenceUtil.needsCrossFadePlayer)) {
                     restorePlaybackState(wasPlaying, progress)
                 } else {
                     playbackManager.setCrossFadeDuration(crossFadeDuration)
@@ -1095,8 +1108,22 @@ class MusicService : MediaBrowserServiceCompat(),
         }
     }
 
+    private suspend fun recordPlayedSong(song: Song) {
+        if (song.id == Song.emptySong.id) return
+        val repository = get<RealRepository>(RealRepository::class.java)
+        if (!PreferenceUtil.pauseHistory) {
+            repository.upsertSongInHistory(song)
+        }
+        val entry = repository.findSongExistInPlayCount(song.id)
+            ?.apply { playCount += 1 }
+            ?: song.toPlayCount()
+        repository.upsertSongInPlayCount(entry)
+    }
+
     private fun handleChangeInternal(what: String) {
         when (what) {
+            MEDIA_STORE_CHANGED -> refreshQueueSongs()
+
             PLAY_STATE_CHANGED -> {
                 updateMediaSessionPlaybackState()
                 val isPlaying = isPlaying
@@ -1136,6 +1163,9 @@ class MusicService : MediaBrowserServiceCompat(),
                     }
                     songPlayCountHelper.notifySongChanged(currentSong)
                     storage.saveSong(currentSong)
+                    // recorded here (not in the activity) so songs played while the app
+                    // is closed still reach History / Most played
+                    recordPlayedSong(currentSong)
                 }
             }
 
@@ -1203,6 +1233,91 @@ class MusicService : MediaBrowserServiceCompat(),
         }
         playbackManager.setDataSource(currentSong, force) { success ->
             completion(success)
+        }
+    }
+
+    /** Opens the current song again where it was: karaoke was turned on or off. */
+    @Synchronized
+    fun reloadCurrentSource() {
+        val wasPlaying = isPlaying
+        val progress = songProgressMillis
+        playbackManager.setDataSource(currentSong, true) { success ->
+            if (success) {
+                if (progress > 0) seek(progress)
+                if (wasPlaying) play()
+                prepareNextImpl()
+            }
+            notifyChange(PLAY_STATE_CHANGED)
+        }
+    }
+
+    /** What to restore once the file of the playing song was rewritten. */
+    class FileEdit(val songId: Long, val wasPlaying: Boolean, val progress: Int)
+
+    /** The tags of [paths] are about to be rewritten: stop reading the current song if it is one. */
+    fun beginFileEdit(paths: List<String>): FileEdit? {
+        val song = currentSong
+        if (song.data !in paths) return null
+        val edit = FileEdit(song.id, isPlaying, songProgressMillis)
+        if (edit.wasPlaying) pause(true)
+        return edit
+    }
+
+    /** Opens the rewritten song again where it was; the next song may have been rewritten too. */
+    @Synchronized
+    fun endFileEdit(edit: FileEdit?) {
+        if (edit == null || currentSong.id != edit.songId) {
+            prepareNext()
+            return
+        }
+        playbackManager.setDataSource(currentSong, true) { success ->
+            if (success) {
+                if (edit.progress > 0) seek(edit.progress)
+                if (edit.wasPlaying) play()
+                prepareNextImpl()
+            }
+            notifyChange(PLAY_STATE_CHANGED)
+        }
+    }
+
+    /** The queue keeps its own copies of the songs: read their tags again after the library changed. */
+    private fun refreshQueueSongs() {
+        serviceScope.launch(IO) {
+            val ids = playingQueue.toList().map { it.id }.distinct()
+            if (ids.isEmpty()) return@launch
+            val repository = get<SongRepository>(SongRepository::class.java) as RealSongRepository
+            val fresh = HashMap<Long, Song>()
+            ids.chunked(500).forEach { chunk ->
+                repository.songs(
+                    repository.makeSongCursor(
+                        "${MediaStore.Audio.Media._ID} IN (${chunk.joinToString(",")})", null
+                    )
+                ).forEach { fresh[it.id] = it }
+            }
+            withContext(Main) {
+                var changed = false
+                var currentChanged = false
+                val currentId = currentSong.id
+                listOf(playingQueue, originalPlayingQueue).forEach { queue ->
+                    for (i in queue.indices) {
+                        val new = fresh[queue[i].id] ?: continue
+                        if (new == queue[i]) continue
+                        if (new.id == currentId) currentChanged = true
+                        queue[i] = new
+                        changed = true
+                    }
+                }
+                if (!changed) return@withContext
+                saveQueues()
+                mediaSession?.setQueue(playingQueue.toMediaSessionQueue())
+                sendChangeInternal(QUEUE_CHANGED)
+                if (currentChanged) {
+                    // Not notifyChange(): that would count the song as played again
+                    playingNotification?.updateMetadata(currentSong) { startForegroundOrNotify() }
+                    updateMediaSessionMetaData(::updateMediaSessionPlaybackState)
+                    sendChangeInternal(META_CHANGED)
+                }
+            }
         }
     }
 

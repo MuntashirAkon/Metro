@@ -315,9 +315,18 @@ class SongsFragment : AbsRecyclerViewCustomGridSizeFragment<SongAdapter, GridLay
         return false
     }
 
+    // Reloading the whole song list on EVERY resume made coming back from a page (album, artist,
+    // player...) compete with the return animation. The list follows library changes by itself,
+    // so it is only reloaded when we have been away for a while (e.g. files added meanwhile).
+    private var lastResumeReload = 0L
+
     override fun onResume() {
         super.onResume()
-        libraryViewModel.forceReload(ReloadType.Songs)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastResumeReload == 0L || now - lastResumeReload > RESUME_RELOAD_INTERVAL_MS) {
+            lastResumeReload = now
+            libraryViewModel.forceReload(ReloadType.Songs)
+        }
     }
 
     override fun onPause() {
@@ -326,6 +335,8 @@ class SongsFragment : AbsRecyclerViewCustomGridSizeFragment<SongAdapter, GridLay
     }
 
     companion object {
+        private const val RESUME_RELOAD_INTERVAL_MS = 30_000L
+
         @JvmField
         var TAG: String = SongsFragment::class.java.simpleName
 

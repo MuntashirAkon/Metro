@@ -28,6 +28,11 @@
         android:title="@string/now_playing_queue"
         app:showAsAction="always" />
     <item
+        android:id="@+id/action_karaoke"
+        android:orderInCategory="4"
+        android:title="@string/karaoke"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_playback_speed"
         android:icon="@drawable/ic_playback_speed"
         android:orderInCategory="4"

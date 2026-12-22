@@ -29,6 +29,44 @@
         android:layout="@layout/list_item_view"
         android:title="@string/pref_title_lyrics_type" />
 
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATEListPreference
+        android:defaultValue="auto"
+        android:entries="@array/pref_lyrics_translation_entries"
+        android:entryValues="@array/pref_lyrics_translation_values"
+        android:key="lyrics_translation_language"
+        android:layout="@layout/list_item_view"
+        android:summary="%s"
+        android:title="@string/pref_title_lyrics_translation_language" />
+
+    <Preference
+        android:key="lyrics_translation_api_key"
+        android:layout="@layout/list_item_view"
+        android:persistent="false"
+        android:summary="@string/pref_summary_lyrics_translation_key"
+        android:title="@string/pref_title_lyrics_translation_key" />
+
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
+        android:defaultValue="false"
+        android:key="lyrics_google_mode"
+        android:layout="@layout/list_item_view_switch"
+        android:summary="@string/pref_summary_lyrics_google"
+        android:title="@string/pref_title_lyrics_google" />
+
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
+        android:defaultValue="false"
+        android:key="lyrics_unison_mode"
+        android:layout="@layout/list_item_view_switch"
+        android:summary="@string/pref_summary_lyrics_unison"
+        android:title="@string/pref_title_lyrics_unison" />
+
+    <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
+        android:defaultValue="false"
+        android:dependency="lyrics_unison_mode"
+        android:key="lyrics_unison_google_fallback"
+        android:layout="@layout/list_item_view_switch"
+        android:summary="@string/pref_summary_lyrics_unison_fallback"
+        android:title="@string/pref_title_lyrics_unison_fallback" />
+
     <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
         android:defaultValue="false"
         android:key="screen_on_lyrics"
@@ -74,6 +112,14 @@
             app:key="carousel_effect"
             app:summary="@string/pref_summary_carousel_effect"
             app:title="@string/pref_title_toggle_carousel_effect" />
+
+        <code.name.monkey.appthemehelper.common.prefs.supportv7.ATESwitchPreference
+            android:layout="@layout/list_item_view_switch"
+            app:defaultValue="false"
+            app:icon="@drawable/ic_play_circle_filled"
+            app:key="spotify_canvas_enabled"
+            app:summary="@string/pref_summary_spotify_canvas"
+            app:title="@string/pref_title_spotify_canvas" />
     </code.name.monkey.appthemehelper.common.prefs.supportv7.ATEPreferenceCategory>
 
     <code.name.monkey.appthemehelper.common.prefs.supportv7.ATEPreferenceCategory

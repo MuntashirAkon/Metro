@@ -7,17 +7,26 @@
     android:clickable="true"
     android:focusable="true">
 
+    <!-- Liquid background (rotating blurred cover). Must stay first, behind everything. -->
+    <code.name.monkey.retromusic.views.LiquidBackgroundView
+        android:id="@+id/liquidBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Old blur background, kept hidden so existing references still compile. -->
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/colorBackground"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:visibility="gone"
         android:scaleType="centerCrop"
         app:srcCompat="@color/black_color" />
 
     <View
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/shadow_up_edited" />
+        android:background="@drawable/shadow_up_edited"
+        android:alpha="0.35" />
 
     <include layout="@layout/shadow_statusbar_toolbar" />
 

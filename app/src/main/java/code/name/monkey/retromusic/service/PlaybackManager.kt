@@ -1,8 +1,11 @@
 package code.name.monkey.retromusic.service
 
+import android.widget.Toast
+import code.name.monkey.retromusic.R
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import code.name.monkey.retromusic.karaoke.KaraokePlayback
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.service.playback.Playback
 import code.name.monkey.retromusic.util.PreferenceUtil
@@ -12,6 +15,9 @@ class PlaybackManager(val context: Context) {
 
     var playback: Playback? = null
     private var playbackLocation = PlaybackLocation.LOCAL
+
+    /** The player under the karaoke switch. */
+    private val engine get() = (playback as? KaraokePlayback)?.engine
 
     val isLocalPlayback get() = playbackLocation == PlaybackLocation.LOCAL
 
@@ -35,6 +41,18 @@ class PlaybackManager(val context: Context) {
 
     init {
         playback = createLocalPlayback()
+        SpatialFx.refresh = {
+            playback?.refreshSpatialEffects()
+            playback?.isPlaying == true
+        }
+        SpatialFx.sessionProvider = { runCatching { playback?.audioSessionId ?: 0 }.getOrDefault(0) }
+        SpatialFx.onReverbUnsupported = { why ->
+            Toast.makeText(
+                context, context.getString(R.string.effects_reverb_unsupported) + "\n" + why,
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        SpatialFx.setLevels(PreferenceUtil.effectReverb, PreferenceUtil.effectEightD, PreferenceUtil.effectEcho)
     }
 
     fun setCallbacks(callbacks: Playback.PlaybackCallbacks) {
@@ -48,8 +66,9 @@ class PlaybackManager(val context: Context) {
             } else {
                 openAudioEffectSession()
                 if (playbackLocation == PlaybackLocation.LOCAL) {
-                    if (playback is CrossFadePlayer) {
-                        if (!(playback as CrossFadePlayer).isCrossFading) {
+                    val engine = engine
+                    if (engine is ExoMixPlayer) {
+                        if (!engine.isCrossFading) {
                             AudioFader.startFadeAnimator(playback!!, true)
                         }
                     } else {
@@ -97,25 +116,25 @@ class PlaybackManager(val context: Context) {
     }
 
     /**
-     * @param crossFadeDuration CrossFade duration
+     * @param needsCrossFade Whether Crossfade or Auto Mix is on
      * @return Whether switched playback
      */
-    fun maybeSwitchToCrossFade(crossFadeDuration: Int): Boolean {
-        /* Switch to MultiPlayer if CrossFade duration is 0 and
-                Playback is not an instance of MultiPlayer */
-        if (playback !is MultiPlayer && crossFadeDuration == 0) {
+    fun maybeSwitchToCrossFade(needsCrossFade: Boolean): Boolean {
+        /* Switch to MultiPlayer if nothing overlaps songs and
+                Playback is not an instance of ExoPlayback */
+        if (engine !is ExoPlayback && !needsCrossFade) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
-            playback = MultiPlayer(context)
+            playback = KaraokePlayback(context, ExoPlayback(context))
             return true
-        } else if (playback !is CrossFadePlayer && crossFadeDuration > 0) {
+        } else if (engine !is ExoMixPlayer && needsCrossFade) {
             if (playback != null) {
                 playback?.release()
             }
             playback = null
-            playback = CrossFadePlayer(context)
+            playback = KaraokePlayback(context, ExoMixPlayer(context))
             return true
         }
         return false
@@ -163,12 +182,13 @@ class PlaybackManager(val context: Context) {
     }
 
     private fun createLocalPlayback(): Playback {
-        // Set MultiPlayer when crossfade duration is 0 i.e. off
-        return if (PreferenceUtil.crossFadeDuration == 0) {
-            MultiPlayer(context)
+        // Set the ExoPlayer engine when Crossfade and Auto Mix are both off
+        val engine = if (PreferenceUtil.needsCrossFadePlayer) {
+            ExoMixPlayer(context)
         } else {
-            CrossFadePlayer(context)
+            ExoPlayback(context)
         }
+        return KaraokePlayback(context, engine)
     }
 
     fun setPlaybackSpeedPitch(playbackSpeed: Float, playbackPitch: Float) {

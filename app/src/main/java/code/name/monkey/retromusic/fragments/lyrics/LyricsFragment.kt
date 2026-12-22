@@ -14,6 +14,10 @@
  */
 package code.name.monkey.retromusic.fragments.lyrics
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import code.name.monkey.retromusic.extensions.showToast
+import code.name.monkey.retromusic.lyrics.download.LyricsStore
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
@@ -25,6 +29,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.transition.Fade
 import code.name.monkey.appthemehelper.common.ATHToolbarActivity
@@ -39,15 +44,17 @@ import code.name.monkey.retromusic.extensions.openUrl
 import code.name.monkey.retromusic.extensions.uri
 import code.name.monkey.retromusic.fragments.base.AbsMainActivityFragment
 import code.name.monkey.retromusic.helper.MusicPlayerRemote
-import code.name.monkey.retromusic.helper.MusicProgressViewUpdateHelper
-import code.name.monkey.retromusic.lyrics.LrcView
+import code.name.monkey.retromusic.lyrics.translate.LyricsTranslationController
+import code.name.monkey.retromusic.lyrics.word.WordLyricsLoader
 import code.name.monkey.retromusic.model.AudioTagInfo
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.util.FileUtils
 import code.name.monkey.retromusic.util.LyricUtil
 import code.name.monkey.retromusic.util.UriUtil
 import com.afollestad.materialdialogs.input.input
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
@@ -56,8 +63,7 @@ import java.io.FileOutputStream
 import java.util.*
 import kotlin.collections.set
 
-class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
-    MusicProgressViewUpdateHelper.Callback {
+class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
 
     private var _binding: FragmentLyricsBinding? = null
     private val binding get() = _binding!!
@@ -81,7 +87,9 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
             return baseUrl
         }
 
-    private lateinit var updateHelper: MusicProgressViewUpdateHelper
+    private var loadJob: Job? = null
+    private var editedSong = Song.emptySong
+    private var translation: LyricsTranslationController? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,7 +97,20 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
         normalLyricsLauncher =
             registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
                 if (it.resultCode == Activity.RESULT_OK) {
-                    FileUtils.copyFileToUri(requireContext(), cacheFile, song.uri)
+                    val edited = editedSong
+                    val file = cacheFile
+                    lifecycleScope.launch {
+                        val ok = TagWriter.commitCacheFiles(
+                            requireContext(), listOf(file), listOf(edited.uri), listOf(edited.data)
+                        )
+                        if (ok) {
+                            LyricsStore.delete(edited) // the file now holds the newest lyrics
+                            TagWriter.scan(requireContext(), listOf(edited.data))
+                            loadLyrics()
+                        } else {
+                            showToast(R.string.could_not_write_tags_to_file)
+                        }
+                    }
                 }
             }
         editSyncedLyricsLauncher =
@@ -109,9 +130,11 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
         enterTransition = Fade()
         exitTransition = Fade()
         _binding = FragmentLyricsBinding.bind(view)
-        updateHelper = MusicProgressViewUpdateHelper(this, 500, 1000)
         updateTitleSong()
         setupLyricsView()
+        translation = LyricsTranslationController(
+            requireContext(), binding.lyricsView, binding.translateButton, viewLifecycleOwner.lifecycleScope
+        )
         loadLyrics()
 
         setupWakelock()
@@ -121,19 +144,13 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
 
     private fun setupLyricsView() {
         binding.lyricsView.apply {
-            setCurrentColor(accentColor())
-            setTimeTextColor(accentColor())
-            setTimelineColor(accentColor())
-            setTimelineTextColor(accentColor())
-            setDraggable(true, LrcView.OnPlayClickListener {
-                MusicPlayerRemote.seekTo(it.toInt())
-                return@OnPlayClickListener true
-            })
+            textColor = MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurface
+            )
+            positionProvider = { MusicPlayerRemote.songProgressMillis.toLong() }
+            isPlayingProvider = { MusicPlayerRemote.isPlaying }
+            onSeek = { MusicPlayerRemote.seekTo(it.toInt()) }
         }
-    }
-
-    override fun onUpdateProgressViews(progress: Int, total: Int) {
-        binding.lyricsView.updateTime(progress.toLong())
     }
 
     private fun setupViews() {
@@ -218,11 +235,13 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
                 fieldKeyValueMap[FieldKey.LYRICS] = input.toString()
                 GlobalScope.launch {
                     if (VersionUtils.hasR()) {
-                        cacheFile = TagWriter.writeTagsToFilesR(
+                        val written = TagWriter.writeTagsToFilesR(
                             requireContext(), AudioTagInfo(
                                 listOf(song.data), fieldKeyValueMap, null
                             )
-                        )[0]
+                        ).firstOrNull() ?: return@launch
+                        cacheFile = written
+                        editedSong = song
                         val pendingIntent =
                             MediaStore.createWriteRequest(
                                 requireContext().contentResolver,
@@ -233,17 +252,19 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
                             IntentSenderRequest.Builder(pendingIntent).build()
                         )
                     } else {
-                        TagWriter.writeTagsToFiles(
+                        val ok = TagWriter.writeTagsToFiles(
                             requireContext(), AudioTagInfo(
                                 listOf(song.data), fieldKeyValueMap, null
                             )
                         )
+                        if (ok) {
+                            LyricsStore.delete(song)
+                            withContext(Dispatchers.Main) { loadLyrics() }
+                        }
                     }
                 }
             }
-            positiveButton(res = R.string.save) {
-                loadNormalLyrics()
-            }
+            positiveButton(res = R.string.save)
             negativeButton(res = android.R.string.cancel)
         }
     }
@@ -279,10 +300,12 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
                         val fieldKeyValueMap = EnumMap<FieldKey, String>(FieldKey::class.java)
                         fieldKeyValueMap[FieldKey.LYRICS] = input.toString()
                         GlobalScope.launch {
-                            cacheFile = TagWriter.writeTagsToFilesR(
+                            val written = TagWriter.writeTagsToFilesR(
                                 requireContext(),
                                 AudioTagInfo(listOf(song.data), fieldKeyValueMap, null)
-                            )[0]
+                            ).firstOrNull() ?: return@launch
+                            cacheFile = written
+                            editedSong = song
                             val pendingIntent = MediaStore.createWriteRequest(
                                 requireContext().contentResolver,
                                 listOf(song.uri)
@@ -298,7 +321,7 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
                 }
             }
             positiveButton(res = R.string.save) {
-                loadLRCLyrics()
+                loadLyrics()
             }
             negativeButton(res = android.R.string.cancel)
         }
@@ -317,52 +340,35 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics),
         binding.normalLyrics.text = lyrics
     }
 
-    /**
-     * @return success
-     */
-    private fun loadLRCLyrics(): Boolean {
-        val lrcFile = LyricUtil.getSyncedLyricsFile(song)
-        if (lrcFile != null) {
-            binding.lyricsView.loadLrc(lrcFile)
-        } else {
-            val embeddedLyrics = LyricUtil.getEmbeddedSyncedLyrics(song.data)
-            if (embeddedLyrics != null) {
-                binding.lyricsView.loadLrc(embeddedLyrics)
+    private fun loadLyrics() {
+        if (_binding == null) return
+        loadJob?.cancel()
+        // The previous song's lines must not stay on screen while the new file is read
+        binding.lyricsView.setLyrics(null)
+        translation?.clear()
+        val requested = song
+        loadJob = viewLifecycleOwner.lifecycleScope.launch {
+            val synced = WordLyricsLoader.load(requested)
+            val controller = translation
+            if (synced != null && controller != null) controller.onLyrics(requested, synced)
+            else binding.lyricsView.setLyrics(synced)
+            binding.lyricsView.isVisible = synced != null
+            if (synced == null) {
+                loadNormalLyrics()
+                lyricsType = LyricsType.NORMAL_LYRICS
             } else {
-                binding.lyricsView.setLabel(getString(R.string.empty))
-                return false
+                binding.normalLyrics.isVisible = false
+                binding.noLyricsFound.isVisible = false
+                lyricsType = LyricsType.SYNCED_LYRICS
             }
         }
-        return true
-    }
-
-    private fun loadLyrics() {
-        lyricsType = if (!loadLRCLyrics()) {
-            binding.lyricsView.isVisible = false
-            loadNormalLyrics()
-            LyricsType.NORMAL_LYRICS
-        } else {
-            binding.normalLyrics.isVisible = false
-            binding.noLyricsFound.isVisible = false
-            binding.lyricsView.isVisible = true
-            LyricsType.SYNCED_LYRICS
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        updateHelper.start()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        updateHelper.stop()
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
         if (MusicPlayerRemote.playingQueue.isNotEmpty())
             mainActivity.expandPanel()
+        translation = null
         _binding = null
     }
 

@@ -24,9 +24,11 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import code.name.monkey.appthemehelper.util.MaterialValueHelper
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.databinding.ActivitySongTagEditorBinding
@@ -34,6 +36,9 @@ import code.name.monkey.retromusic.extensions.*
 import code.name.monkey.retromusic.glide.RetroGlideExtension.asBitmapPalette
 import code.name.monkey.retromusic.glide.palette.BitmapPaletteWrapper
 import code.name.monkey.retromusic.model.ArtworkInfo
+import code.name.monkey.retromusic.network.TagCandidate
+import code.name.monkey.retromusic.network.TagMetadataFetcher
+import code.name.monkey.retromusic.network.TagQuery
 import code.name.monkey.retromusic.repository.SongRepository
 import code.name.monkey.retromusic.util.ImageUtil
 import code.name.monkey.retromusic.util.MusicUtil
@@ -45,7 +50,9 @@ import com.bumptech.glide.request.target.ImageViewTarget
 import com.bumptech.glide.request.transition.Transition
 import com.google.android.material.shape.MaterialShapeDrawable
 import org.jaudiotagger.tag.FieldKey
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
+import java.io.File
 import java.util.*
 
 class SongTagEditorActivity : AbsTagEditorActivity<ActivitySongTagEditorBinding>() {
@@ -63,7 +70,7 @@ class SongTagEditorActivity : AbsTagEditorActivity<ActivitySongTagEditorBinding>
         super.onCreate(savedInstanceState)
         setUpViews()
         setSupportActionBar(binding.toolbar)
-        binding.appBarLayout?.statusBarForeground =
+        binding.appBarLayout.statusBarForeground =
             MaterialShapeDrawable.createWithElevationOverlay(this)
     }
 
@@ -78,8 +85,9 @@ class SongTagEditorActivity : AbsTagEditorActivity<ActivitySongTagEditorBinding>
         binding.yearContainer.setTint(false)
         binding.genreContainer.setTint(false)
         binding.trackNumberContainer.setTint(false)
+        binding.trackTotalContainer.setTint(false)
         binding.discNumberContainer.setTint(false)
-        binding.lyricsContainer.setTint(false)
+        binding.discTotalContainer.setTint(false)
 
         binding.songText.appHandleColor().doAfterTextChanged { dataChanged() }
         binding.albumText.appHandleColor().doAfterTextChanged { dataChanged() }
@@ -88,9 +96,33 @@ class SongTagEditorActivity : AbsTagEditorActivity<ActivitySongTagEditorBinding>
         binding.genreText.appHandleColor().doAfterTextChanged { dataChanged() }
         binding.yearText.appHandleColor().doAfterTextChanged { dataChanged() }
         binding.trackNumberText.appHandleColor().doAfterTextChanged { dataChanged() }
+        binding.trackTotalText.appHandleColor().doAfterTextChanged { dataChanged() }
         binding.discNumberText.appHandleColor().doAfterTextChanged { dataChanged() }
-        binding.lyricsText.appHandleColor().doAfterTextChanged { dataChanged() }
+        binding.discTotalText.appHandleColor().doAfterTextChanged { dataChanged() }
         binding.songComposerText.appHandleColor().doAfterTextChanged { dataChanged() }
+
+        // الغلاف بقى بزراير مخصوصة بدل ما الصورة نفسها تفتح قايمة
+        binding.editorImage.setOnClickListener(null)
+        binding.editorImage.isClickable = false
+        binding.editCoverButton.setOnClickListener { startImagePicker() }
+        binding.deleteCoverButton.setOnClickListener { deleteImage() }
+        binding.downloadCoverButton.setOnClickListener { chooseCover() }
+        // اختيار الغلاف من شاشة النتايج
+        supportFragmentManager.setFragmentResultListener(CoverArtPickerSheet.REQUEST_KEY, this) { _, bundle ->
+            bundle.getString(CoverArtPickerSheet.RESULT_URL)?.let { loadImageFromFile(Uri.parse(it)) }
+        }
+        binding.downloadTagsButton.setOnClickListener { chooseTags() }
+        // اختيار أغنية من نتايج Apple Music
+        supportFragmentManager.setFragmentResultListener(TagResultPickerSheet.REQUEST_KEY, this) { _, bundle ->
+            val id = bundle.getString(TagResultPickerSheet.RESULT_ID)
+            val country = bundle.getString(TagResultPickerSheet.RESULT_COUNTRY)
+            if (id != null && country != null) applyAppleSong(id, country)
+        }
+        // ضغطة مطوّلة: كل المصادر (Apple Music أساسي والباقي بيكمّل الخانات الفاضية)
+        binding.downloadTagsButton.setOnLongClickListener {
+            downloadTags(coverOnly = false, fullMode = true)
+            true
+        }
     }
 
     private fun fillViewsWithFileTags() {
@@ -101,11 +133,156 @@ class SongTagEditorActivity : AbsTagEditorActivity<ActivitySongTagEditorBinding>
         binding.genreText.setText(genreName)
         binding.yearText.setText(songYear)
         binding.trackNumberText.setText(trackNumber)
+        binding.trackTotalText.setText(trackTotal)
         binding.discNumberText.setText(discNumber)
-        binding.lyricsText.setText(lyrics)
+        binding.discTotalText.setText(discTotal)
         binding.songComposerText.setText(composer)
         logD(songTitle + songYear)
     }
+
+    // ───────────── Download tags ─────────────
+
+    private fun buildQuery(): TagQuery {
+        val song = songRepository.song(id)
+        var title = binding.songText.text?.toString()?.trim().orEmpty()
+        var artist = binding.artistText.text?.toString()?.trim().orEmpty()
+        if (artist.isEmpty()) artist = binding.albumArtistText.text?.toString()?.trim().orEmpty()
+        if (title.isEmpty()) {
+            // مفيش عنوان في التاجات: نطلعه من اسم الملف ("Artist - Title" أو "01 Title")
+            val name = File(song.data).nameWithoutExtension.replace('_', ' ').trim()
+                .replace(Regex("^\\d{1,3}[.\\-)\\s]+"), "")
+            if (name.contains(" - ")) {
+                if (artist.isEmpty()) artist = name.substringBefore(" - ").trim()
+                title = name.substringAfter(" - ").trim()
+            } else {
+                title = name
+            }
+        }
+        if (MusicUtil.isArtistNameUnknown(artist)) artist = ""
+        return TagQuery(
+            title = title,
+            artist = artist,
+            album = binding.albumText.text?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+            filePath = song.data,
+            durationSec = (song.duration / 1000).toInt()
+        )
+    }
+
+    private fun downloadTags(coverOnly: Boolean, fullMode: Boolean = false) {
+        val query = buildQuery()
+        setDownloading(true)
+        lifecycleScope.launch {
+            val result = try {
+                TagMetadataFetcher.fetch(query, fullMode = fullMode)
+            } catch (e: Exception) {
+                null
+            }
+            setDownloading(false)
+            if (result == null) {
+                toast(getString(R.string.tag_not_found))
+                return@launch
+            }
+            if (coverOnly) applyCover(result) else applyTags(result)
+        }
+    }
+
+    /** الضغطة العادية: بيجيب نتايج بحث أغاني من Apple Music وبيفتحها في شاشة الاختيار. */
+    private fun chooseTags() {
+        val query = buildQuery()
+        setDownloading(true)
+        lifecycleScope.launch {
+            val options = try {
+                TagMetadataFetcher.appleSongOptions(query)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            setDownloading(false)
+            if (options.isEmpty()) {
+                toast(getString(R.string.tag_not_found))
+                return@launch
+            }
+            if (!supportFragmentManager.isStateSaved) {
+                TagResultPickerSheet.newInstance(options, "Apple Music")
+                    .show(supportFragmentManager, "tag_result_picker")
+            }
+        }
+    }
+
+    /** بيجيب تاجات الأغنية اللي اتختارت وبيملا بيها الخانات. */
+    private fun applyAppleSong(id: String, country: String) {
+        setDownloading(true)
+        lifecycleScope.launch {
+            val result = try {
+                TagMetadataFetcher.appleTagsById(id, country)
+            } catch (e: Exception) {
+                null
+            }
+            setDownloading(false)
+            if (result == null) {
+                toast(getString(R.string.tag_not_found))
+                return@launch
+            }
+            applyTags(result)
+        }
+    }
+
+    /** زرار تحميل الصورة: بيجيب اختيارات من Apple Music وبيفتحها في شاشة الاختيار. */
+    private fun chooseCover() {
+        val query = buildQuery()
+        setDownloading(true)
+        lifecycleScope.launch {
+            val options = try {
+                TagMetadataFetcher.appleCoverOptions(query)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            setDownloading(false)
+            if (options.isEmpty()) {
+                toast(getString(R.string.tag_cover_not_found))
+                return@launch
+            }
+            if (!supportFragmentManager.isStateSaved) {
+                CoverArtPickerSheet.newInstance(options, "Apple Music")
+                    .show(supportFragmentManager, "cover_art_picker")
+            }
+        }
+    }
+
+    private fun setDownloading(active: Boolean) {
+        binding.progressBar.visibility = if (active) View.VISIBLE else View.GONE
+        binding.downloadTagsButton.isEnabled = !active
+        binding.downloadCoverButton.isEnabled = !active
+        binding.downloadTagsButton.text =
+            getString(if (active) R.string.tag_downloading else R.string.tag_download_tags)
+    }
+
+    /** بيملا بس الخانات اللي المصادر لقتها، والباقي بيفضل زي ما هو. مفيش حفظ غير لما تدوس Save. */
+    private fun applyTags(r: TagCandidate) {
+        r.title?.let { binding.songText.setText(it) }
+        r.album?.let { binding.albumText.setText(it) }
+        r.artist?.let { binding.artistText.setText(it) }
+        r.albumArtist?.let { binding.albumArtistText.setText(it) }
+        r.composer?.let { binding.songComposerText.setText(it) }
+        if (r.genres.isNotEmpty()) binding.genreText.setText(r.genres.joinToString(", "))
+        r.year?.let { binding.yearText.setText(it) }
+        r.trackNumber?.let { binding.trackNumberText.setText(it) }
+        r.trackTotal?.let { binding.trackTotalText.setText(it) }
+        r.discNumber?.let { binding.discNumberText.setText(it) }
+        r.discTotal?.let { binding.discTotalText.setText(it) }
+        // الغلاف مبيتغيرش هنا: بيتغير بس من زرار تحميل الصورة
+        toast(getString(R.string.tag_downloaded_from, r.usedSources.distinct().joinToString(", ")))
+    }
+
+    private fun applyCover(r: TagCandidate) {
+        val url = r.coverUrl
+        if (url == null) {
+            toast(getString(R.string.tag_cover_not_found))
+        } else {
+            loadImageFromFile(Uri.parse(url))
+        }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     override fun loadCurrentImage() {
         val bitmap = albumArt
@@ -155,7 +332,11 @@ class SongTagEditorActivity : AbsTagEditorActivity<ActivitySongTagEditorBinding>
         fieldKeyValueMap[FieldKey.YEAR] = binding.yearText.text.toString()
         fieldKeyValueMap[FieldKey.TRACK] = binding.trackNumberText.text.toString()
         fieldKeyValueMap[FieldKey.DISC_NO] = binding.discNumberText.text.toString()
-        fieldKeyValueMap[FieldKey.LYRICS] = binding.lyricsText.text.toString()
+        // الإجماليات بنكتبها بس لو مكتوبة (عشان مانفضّيش تاج موجود بالغلط)
+        binding.trackTotalText.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { fieldKeyValueMap[FieldKey.TRACK_TOTAL] = it }
+        binding.discTotalText.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { fieldKeyValueMap[FieldKey.DISC_TOTAL] = it }
         fieldKeyValueMap[FieldKey.ALBUM_ARTIST] = binding.albumArtistText.text.toString()
         fieldKeyValueMap[FieldKey.COMPOSER] = binding.songComposerText.text.toString()
         writeValuesToFiles(

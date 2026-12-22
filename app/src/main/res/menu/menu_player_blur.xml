@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Menu for the Blur player toolbar (bottom row): lyrics, equalizer, queue.
+     Favorite stays here hidden so AbsPlayerFragment can keep updating its state; the visible
+     favorite and "more" buttons are the circle buttons next to the title. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_toggle_lyrics"
+        android:checkable="true"
+        android:icon="@drawable/ic_lyrics_blur"
+        android:orderInCategory="0"
+        android:title="@string/lyrics"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_toggle_favorite"
+        android:checkable="true"
+        android:icon="@drawable/ic_favorite"
+        android:orderInCategory="1"
+        android:visible="false"
+        android:title="@string/favorites"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_equalizer"
+        android:checkable="true"
+        android:icon="@drawable/ic_tune"
+        android:orderInCategory="2"
+        android:title="@string/equalizer"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/now_playing"
+        android:icon="@drawable/ic_queue_play_blur"
+        android:orderInCategory="3"
+        android:title="@string/now_playing_queue"
+        app:showAsAction="always" />
+
+</menu>
