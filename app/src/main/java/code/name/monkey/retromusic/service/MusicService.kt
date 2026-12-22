@@ -13,6 +13,8 @@
  */
 package code.name.monkey.retromusic.service
 
+import code.name.monkey.retromusic.repository.RealSongRepository
+import code.name.monkey.retromusic.repository.SongRepository
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -1120,6 +1122,8 @@ class MusicService : MediaBrowserServiceCompat(),
 
     private fun handleChangeInternal(what: String) {
         when (what) {
+            MEDIA_STORE_CHANGED -> refreshQueueSongs()
+
             PLAY_STATE_CHANGED -> {
                 updateMediaSessionPlaybackState()
                 val isPlaying = isPlaying
@@ -1244,6 +1248,76 @@ class MusicService : MediaBrowserServiceCompat(),
                 prepareNextImpl()
             }
             notifyChange(PLAY_STATE_CHANGED)
+        }
+    }
+
+    /** What to restore once the file of the playing song was rewritten. */
+    class FileEdit(val songId: Long, val wasPlaying: Boolean, val progress: Int)
+
+    /** The tags of [paths] are about to be rewritten: stop reading the current song if it is one. */
+    fun beginFileEdit(paths: List<String>): FileEdit? {
+        val song = currentSong
+        if (song.data !in paths) return null
+        val edit = FileEdit(song.id, isPlaying, songProgressMillis)
+        if (edit.wasPlaying) pause(true)
+        return edit
+    }
+
+    /** Opens the rewritten song again where it was; the next song may have been rewritten too. */
+    @Synchronized
+    fun endFileEdit(edit: FileEdit?) {
+        if (edit == null || currentSong.id != edit.songId) {
+            prepareNext()
+            return
+        }
+        playbackManager.setDataSource(currentSong, true) { success ->
+            if (success) {
+                if (edit.progress > 0) seek(edit.progress)
+                if (edit.wasPlaying) play()
+                prepareNextImpl()
+            }
+            notifyChange(PLAY_STATE_CHANGED)
+        }
+    }
+
+    /** The queue keeps its own copies of the songs: read their tags again after the library changed. */
+    private fun refreshQueueSongs() {
+        serviceScope.launch(IO) {
+            val ids = playingQueue.toList().map { it.id }.distinct()
+            if (ids.isEmpty()) return@launch
+            val repository = get<SongRepository>(SongRepository::class.java) as RealSongRepository
+            val fresh = HashMap<Long, Song>()
+            ids.chunked(500).forEach { chunk ->
+                repository.songs(
+                    repository.makeSongCursor(
+                        "${MediaStore.Audio.Media._ID} IN (${chunk.joinToString(",")})", null
+                    )
+                ).forEach { fresh[it.id] = it }
+            }
+            withContext(Main) {
+                var changed = false
+                var currentChanged = false
+                val currentId = currentSong.id
+                listOf(playingQueue, originalPlayingQueue).forEach { queue ->
+                    for (i in queue.indices) {
+                        val new = fresh[queue[i].id] ?: continue
+                        if (new == queue[i]) continue
+                        if (new.id == currentId) currentChanged = true
+                        queue[i] = new
+                        changed = true
+                    }
+                }
+                if (!changed) return@withContext
+                saveQueues()
+                mediaSession?.setQueue(playingQueue.toMediaSessionQueue())
+                sendChangeInternal(QUEUE_CHANGED)
+                if (currentChanged) {
+                    // Not notifyChange(): that would count the song as played again
+                    playingNotification?.updateMetadata(currentSong) { startForegroundOrNotify() }
+                    updateMediaSessionMetaData(::updateMediaSessionPlaybackState)
+                    sendChangeInternal(META_CHANGED)
+                }
+            }
         }
     }
 

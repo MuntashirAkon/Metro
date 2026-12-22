@@ -193,6 +193,9 @@ class RealRepository(
 
     override suspend fun allSongs(): List<Song> = songRepository.songs()
 
+    suspend fun refreshPlaylistSongs() =
+        roomRepository.refreshPlaylistSongs(songRepository.songs())
+
     override suspend fun search(query: String?, filter: Filter): MutableList<Any> =
         searchRepository.searchAll(context, query, filter)
 

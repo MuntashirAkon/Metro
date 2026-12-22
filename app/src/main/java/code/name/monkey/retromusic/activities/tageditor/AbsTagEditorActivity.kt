@@ -41,6 +41,7 @@ import code.name.monkey.retromusic.extensions.accentColor
 import code.name.monkey.retromusic.extensions.colorButtons
 import code.name.monkey.retromusic.extensions.hideSoftKeyboard
 import code.name.monkey.retromusic.extensions.setTaskDescriptionColorAuto
+import code.name.monkey.retromusic.extensions.showToast
 import code.name.monkey.retromusic.model.ArtworkInfo
 import code.name.monkey.retromusic.model.AudioTagInfo
 import code.name.monkey.retromusic.repository.Repository
@@ -48,8 +49,10 @@ import code.name.monkey.retromusic.util.logD
 import code.name.monkey.retromusic.util.logE
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
@@ -71,7 +74,7 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
     private var savedArtworkInfo: ArtworkInfo? = null
     private var _binding: VB? = null
     protected val binding: VB get() = _binding!!
-    private var cacheFiles = listOf<File>()
+    private var cacheFiles = listOf<File?>()
 
     abstract val bindingInflater: (LayoutInflater) -> VB
 
@@ -393,40 +396,22 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
                     val pendingIntent =
                         MediaStore.createWriteRequest(contentResolver, getSongUris())
                     launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+                } else {
+                    withContext(Dispatchers.Main) {
+                        showToast(R.string.could_not_write_tags_to_file)
+                    }
                 }
             } else {
-                TagWriter.writeTagsToFiles(
+                val ok = TagWriter.writeTagsToFiles(
                     this@AbsTagEditorActivity, AudioTagInfo(
                         songPaths,
                         fieldKeyValueMap,
                         artworkInfo
                     )
                 )
-            }
-        }
-    }
-
-    private fun writeTags(paths: List<String>?) {
-        GlobalScope.launch {
-            if (VersionUtils.hasR()) {
-                cacheFiles = TagWriter.writeTagsToFilesR(
-                    this@AbsTagEditorActivity, AudioTagInfo(
-                        paths,
-                        savedTags,
-                        savedArtworkInfo
-                    )
-                )
-                val pendingIntent = MediaStore.createWriteRequest(contentResolver, getSongUris())
-
-                launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-            } else {
-                TagWriter.writeTagsToFiles(
-                    this@AbsTagEditorActivity, AudioTagInfo(
-                        paths,
-                        savedTags,
-                        savedArtworkInfo
-                    )
-                )
+                if (!ok) withContext(Dispatchers.Main) {
+                    showToast(R.string.could_not_write_tags_to_file)
+                }
             }
         }
     }
@@ -445,18 +430,14 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
         }
     }
 
-    private fun writeToFiles(songUris: List<Uri>, cacheFiles: List<File>) {
-        if (cacheFiles.size == songUris.size) {
-            for (i in cacheFiles.indices) {
-                contentResolver.openOutputStream(songUris[i])?.use { output ->
-                    cacheFiles[i].inputStream().use { input ->
-                        input.copyTo(output)
-                    }
-                }
-            }
-        }
+    private fun writeToFiles(songUris: List<Uri>, cacheFiles: List<File?>) {
+        val paths = getSongPaths()
         lifecycleScope.launch {
-            TagWriter.scan(this@AbsTagEditorActivity, getSongPaths())
+            val ok = TagWriter.commitCacheFiles(
+                this@AbsTagEditorActivity, cacheFiles, songUris, paths
+            )
+            if (!ok) showToast(R.string.could_not_write_tags_to_file)
+            TagWriter.scan(this@AbsTagEditorActivity, paths)
         }
     }
 
@@ -464,7 +445,7 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
         super.onDestroy()
         // Delete Cache Files
         cacheFiles.forEach { file ->
-            file.delete()
+            file?.delete()
         }
     }
 

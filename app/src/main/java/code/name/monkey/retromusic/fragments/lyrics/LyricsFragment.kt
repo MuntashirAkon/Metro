@@ -14,6 +14,10 @@
  */
 package code.name.monkey.retromusic.fragments.lyrics
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import code.name.monkey.retromusic.extensions.showToast
+import code.name.monkey.retromusic.lyrics.download.LyricsStore
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
@@ -84,6 +88,7 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
         }
 
     private var loadJob: Job? = null
+    private var editedSong = Song.emptySong
     private var translation: LyricsTranslationController? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,7 +97,20 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
         normalLyricsLauncher =
             registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
                 if (it.resultCode == Activity.RESULT_OK) {
-                    FileUtils.copyFileToUri(requireContext(), cacheFile, song.uri)
+                    val edited = editedSong
+                    val file = cacheFile
+                    lifecycleScope.launch {
+                        val ok = TagWriter.commitCacheFiles(
+                            requireContext(), listOf(file), listOf(edited.uri), listOf(edited.data)
+                        )
+                        if (ok) {
+                            LyricsStore.delete(edited) // the file now holds the newest lyrics
+                            TagWriter.scan(requireContext(), listOf(edited.data))
+                            loadLyrics()
+                        } else {
+                            showToast(R.string.could_not_write_tags_to_file)
+                        }
+                    }
                 }
             }
         editSyncedLyricsLauncher =
@@ -217,11 +235,13 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
                 fieldKeyValueMap[FieldKey.LYRICS] = input.toString()
                 GlobalScope.launch {
                     if (VersionUtils.hasR()) {
-                        cacheFile = TagWriter.writeTagsToFilesR(
+                        val written = TagWriter.writeTagsToFilesR(
                             requireContext(), AudioTagInfo(
                                 listOf(song.data), fieldKeyValueMap, null
                             )
-                        )[0]
+                        ).firstOrNull() ?: return@launch
+                        cacheFile = written
+                        editedSong = song
                         val pendingIntent =
                             MediaStore.createWriteRequest(
                                 requireContext().contentResolver,
@@ -232,17 +252,19 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
                             IntentSenderRequest.Builder(pendingIntent).build()
                         )
                     } else {
-                        TagWriter.writeTagsToFiles(
+                        val ok = TagWriter.writeTagsToFiles(
                             requireContext(), AudioTagInfo(
                                 listOf(song.data), fieldKeyValueMap, null
                             )
                         )
+                        if (ok) {
+                            LyricsStore.delete(song)
+                            withContext(Dispatchers.Main) { loadLyrics() }
+                        }
                     }
                 }
             }
-            positiveButton(res = R.string.save) {
-                loadNormalLyrics()
-            }
+            positiveButton(res = R.string.save)
             negativeButton(res = android.R.string.cancel)
         }
     }
@@ -278,10 +300,12 @@ class LyricsFragment : AbsMainActivityFragment(R.layout.fragment_lyrics) {
                         val fieldKeyValueMap = EnumMap<FieldKey, String>(FieldKey::class.java)
                         fieldKeyValueMap[FieldKey.LYRICS] = input.toString()
                         GlobalScope.launch {
-                            cacheFile = TagWriter.writeTagsToFilesR(
+                            val written = TagWriter.writeTagsToFilesR(
                                 requireContext(),
                                 AudioTagInfo(listOf(song.data), fieldKeyValueMap, null)
-                            )[0]
+                            ).firstOrNull() ?: return@launch
+                            cacheFile = written
+                            editedSong = song
                             val pendingIntent = MediaStore.createWriteRequest(
                                 requireContext().contentResolver,
                                 listOf(song.uri)

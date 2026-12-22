@@ -54,6 +54,12 @@ interface PlaylistDao {
     @Query("SELECT * FROM SongEntity WHERE playlist_creator_id = :playlistId ORDER BY song_key asc")
     fun songsFromPlaylist(playlistId: Long): LiveData<List<SongEntity>>
 
+    @Query("SELECT * FROM SongEntity")
+    suspend fun allPlaylistSongs(): List<SongEntity>
+
+    @Update
+    suspend fun updateSongs(songs: List<SongEntity>)
+
     @Delete
     suspend fun deletePlaylist(playlistEntity: PlaylistEntity)
 

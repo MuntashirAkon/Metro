@@ -75,7 +75,7 @@ class LyricsEditorActivity : AbsBaseActivity() {
     private var loaded = false
     private var saving = false
     private var downloadJob: Job? = null
-    private var cacheFiles = listOf<File>()
+    private var cacheFiles = listOf<File?>()
     private var pendingText = ""
 
     /** Every source's answer for [song], kept so the list can be reopened without asking again. */
@@ -209,13 +209,6 @@ class LyricsEditorActivity : AbsBaseActivity() {
             Toast.makeText(this, R.string.lyrics_saved_to_song, Toast.LENGTH_SHORT).show()
             return
         }
-        if (text.isBlank()) {
-            // Nothing to put in the tag: just drop the app's own copy
-            LyricsStore.delete(song)
-            savedText = ""
-            Toast.makeText(this, R.string.lyrics_saved_to_song, Toast.LENGTH_SHORT).show()
-            return
-        }
         saving = true
         setBusy(true)
         pendingText = text
@@ -232,24 +225,17 @@ class LyricsEditorActivity : AbsBaseActivity() {
                     finishSaving(false)
                 }
             } else {
-                TagWriter.writeTagsToFiles(this@LyricsEditorActivity, info)
-                finishSaving(true)
+                finishSaving(TagWriter.writeTagsToFiles(this@LyricsEditorActivity, info))
             }
         }
     }
 
     private fun copyCacheToSong() {
         lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    val uri = MusicUtil.getSongFileUri(song.id)
-                    contentResolver.openOutputStream(uri)?.use { output ->
-                        cacheFiles.first().inputStream().use { it.copyTo(output) }
-                    } != null
-                } catch (e: Exception) {
-                    false
-                }
-            }
+            val ok = TagWriter.commitCacheFiles(
+                this@LyricsEditorActivity, cacheFiles,
+                listOf(MusicUtil.getSongFileUri(song.id)), listOf(song.data)
+            )
             if (ok) TagWriter.scan(this@LyricsEditorActivity, listOf(song.data))
             finishSaving(ok)
         }
@@ -258,14 +244,23 @@ class LyricsEditorActivity : AbsBaseActivity() {
     private fun finishSaving(success: Boolean) {
         saving = false
         setBusy(false)
-        if (success) {
-            // The app's own copy makes the player show the new lyrics at once
-            LyricsStore.write(song, pendingText)
-            savedText = pendingText
-            Toast.makeText(this, R.string.lyrics_saved_to_song, Toast.LENGTH_SHORT).show()
+        // The app's own copy makes the player show the new lyrics at once, and keeps them when the
+        // file cannot be written (the message then says so). Empty text: drop that copy.
+        if (pendingText.isEmpty()) {
+            if (success) LyricsStore.delete(song)
         } else {
-            Toast.makeText(this, R.string.lyrics_save_failed, Toast.LENGTH_SHORT).show()
+            LyricsStore.write(song, pendingText)
         }
+        if (success) savedText = pendingText
+        Toast.makeText(
+            this,
+            when {
+                success -> R.string.lyrics_saved_to_song
+                pendingText.isEmpty() -> R.string.lyrics_save_failed
+                else -> R.string.lyrics_saved_app_only
+            },
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     // ---- Download -----------------------------------------------------------------------------
@@ -392,7 +387,7 @@ class LyricsEditorActivity : AbsBaseActivity() {
 
     override fun onDestroy() {
         downloadJob?.cancel()
-        cacheFiles.forEach { it.delete() }
+        cacheFiles.forEach { it?.delete() }
         super.onDestroy()
     }
 }

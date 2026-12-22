@@ -173,7 +173,10 @@ class LibraryViewModel(
 
     override fun onMediaStoreChanged() {
         logD("onMediaStoreChanged")
-        loadLibraryContent()
+        viewModelScope.launch(IO) {
+            repository.refreshPlaylistSongs()
+            loadLibraryContent()
+        }
     }
 
     override fun onServiceConnected() {
