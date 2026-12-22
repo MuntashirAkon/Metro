@@ -5,6 +5,8 @@
  */
 package code.name.monkey.retromusic.fragments.albums
 
+import code.name.monkey.retromusic.util.AudioTags
+import org.jaudiotagger.tag.FieldKey
 import code.name.monkey.retromusic.views.GlassHelper
 import code.name.monkey.retromusic.views.GlassLayer
 import code.name.monkey.retromusic.views.GlassPopupMenu
@@ -1557,6 +1559,22 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
         }
     }
 
+    /** Reads the year from the files themselves when MediaStore has none. */
+    private fun showYearFromTags(album: Album, songCountText: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val year = withContext(Dispatchers.IO) {
+                album.songs.asSequence()
+                    .mapNotNull { AudioTags.read(it.data)?.get(FieldKey.YEAR) }
+                    .mapNotNull { Regex("(19|20)\\d{2}").find(it)?.value }
+                    .firstOrNull()
+            } ?: return@launch
+            if (_binding == null || this@AlbumDetailsFragment.album.id != album.id) return@launch
+            val text = "$year • $songCountText"
+            binding.albumMetaText.text = text
+            binding.videoAlbumMetaText?.text = text
+        }
+    }
+
     private fun showAlbum(album: Album) {
         if (album.songs.isEmpty()) {
             findNavController().navigateUp()
@@ -1568,7 +1586,9 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
         this.album = album
         
         val songCountText = if (album.songCount == 1) "1 song" else "${album.songCount} songs"
-        val albumYear = MusicUtil.getYearString(album.year)
+        // MediaStore may have no year for some songs, so check all of them
+        val storeYear = album.songs.firstOrNull { it.year > 0 }?.year ?: 0
+        val albumYear = MusicUtil.getYearString(storeYear)
         val metaTextString = if (albumYear == "-") songCountText else "$albumYear • $songCountText"
         val artistString = if (albumArtistExists) album.albumArtist else album.artistName
 
@@ -1590,6 +1610,7 @@ class AlbumDetailsFragment : AbsMainActivityFragment(R.layout.fragment_album_det
         binding.albumTitle.text = album.title
         binding.albumText.text = artistString
         binding.albumMetaText.text = metaTextString
+        if (storeYear == 0) showYearFromTags(album, songCountText)
 
         binding.fragmentAlbumContent.songTitle.text = songCountText
         binding.image.transitionName = "${getString(R.string.transition_album_art)}_${album.id}"
