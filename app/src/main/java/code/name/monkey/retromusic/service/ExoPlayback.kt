@@ -165,7 +165,8 @@ class ExoPlayback(context: Context) : LocalPlayback(context) {
     }
 
     override fun setDataSource(song: Song, force: Boolean, completion: (success: Boolean) -> Unit) {
-        onMain(Unit) {
+        isInitialized = false
+        val load = Runnable {
             isInitialized = false
             pendingCompletion = completion
             player.playWhenReady = false
@@ -174,6 +175,9 @@ class ExoPlayback(context: Context) : LocalPlayback(context) {
             player.setMediaItem(mediaItem(song.uri.toString()))
             player.prepare()
         }
+        // Never wait for the main thread here: the caller holds the service lock, and the main
+        // thread may be waiting for that same lock
+        if (Looper.myLooper() == Looper.getMainLooper()) load.run() else mainHandler.post(load)
     }
 
     /** The song that goes on right after the current one, with no gap. */

@@ -769,6 +769,7 @@ class MusicService : MediaBrowserServiceCompat(),
         if (!playingQueue.isNullOrEmpty()
             && startPosition >= 0 && startPosition < playingQueue.size
         ) {
+            val wasEmpty = this.playingQueue.isEmpty()
             // it is important to copy the playing queue here first as we might add/remove songs later
             originalPlayingQueue = ArrayList(playingQueue)
             this.playingQueue = ArrayList(originalPlayingQueue)
@@ -777,11 +778,30 @@ class MusicService : MediaBrowserServiceCompat(),
                 makeShuffleList(this.playingQueue, startPosition)
                 position = 0
             }
+            // The song comes first: the queue work waits until it has loaded. With nothing
+            // playing before, the mini player needs the queue right away to appear.
+            queueChangePending = startPlaying && !wasEmpty
             if (startPlaying) {
                 playSongAt(position)
             } else {
                 setPosition(position)
             }
+            uiThreadHandler?.removeCallbacks(flushQueueChange)
+            if (queueChangePending) {
+                // in case the song never reports that it loaded
+                uiThreadHandler?.postDelayed(flushQueueChange, QUEUE_CHANGE_MAX_DELAY_MS)
+            } else {
+                notifyChange(QUEUE_CHANGED)
+            }
+        }
+    }
+
+    @Volatile
+    private var queueChangePending = false
+
+    private val flushQueueChange = Runnable {
+        if (queueChangePending) {
+            queueChangePending = false
             notifyChange(QUEUE_CHANGED)
         }
     }
@@ -799,6 +819,8 @@ class MusicService : MediaBrowserServiceCompat(),
             }
             notifyChange(META_CHANGED)
             notHandledMetaChangedForCurrentTrack = false
+            // posted, so it runs after play()
+            runOnUiThread(flushQueueChange)
         }
     }
 
@@ -1507,6 +1529,7 @@ class MusicService : MediaBrowserServiceCompat(),
     companion object {
         // full-size covers are scaled and sent to the system on the main thread
         private const val SESSION_ART_SIZE_PX = 512
+        private const val QUEUE_CHANGE_MAX_DELAY_MS = 1500L
         val TAG: String = MusicService::class.java.simpleName
         const val RETRO_MUSIC_PACKAGE_NAME = "code.name.monkey.retromusic"
         const val MUSIC_PACKAGE_NAME = "com.android.music"
