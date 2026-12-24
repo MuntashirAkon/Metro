@@ -1,5 +1,11 @@
 package code.name.monkey.retromusic.animatedcover
 
+import android.graphics.drawable.TransitionDrawable
+import android.graphics.drawable.Drawable
+import androidx.appcompat.widget.AppCompatImageView
+import android.view.ViewGroup
+import android.graphics.Paint
+import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -1027,6 +1033,9 @@ class FullCoverController(
     private var ghost: ImageView? = null
     private var ghostPanel: FrameLayout? = null
     private var ghostBitmap: Bitmap? = null
+    // the mini player's artwork, drawn inside the overlay so both move as one picture
+    private var ghostCover: Drawable? = null
+    private var ghostCoverAlpha = 0f
     private var morphEase = 0f
     private val ghostParentLoc = IntArray(2)
     private val ghostPanelLoc = IntArray(2)
@@ -1046,7 +1055,12 @@ class FullCoverController(
     }
 
     private fun createGhost(panel: FrameLayout): ImageView {
-        val view = ImageView(panel.context).apply {
+        val view = object : AppCompatImageView(panel.context) {
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                drawGhostCover(canvas)
+            }
+        }.apply {
             scaleType = ImageView.ScaleType.CENTER_CROP // same as the poster / video (zoom)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             pivotX = 0f
@@ -1064,6 +1078,25 @@ class FullCoverController(
         ghost = view
         ghostPanel = panel
         return view
+    }
+
+    /** Center-crops the mini artwork into the visible window of the overlay. */
+    private fun drawGhostCover(canvas: Canvas) {
+        val cover = ghostCover ?: return
+        if (ghostCoverAlpha <= 0f || reveal.isEmpty) return
+        val iw = cover.intrinsicWidth.takeIf { it > 0 } ?: reveal.width()
+        val ih = cover.intrinsicHeight.takeIf { it > 0 } ?: reveal.height()
+        val scale = max(reveal.width() / iw.toFloat(), reveal.height() / ih.toFloat())
+        val w = (iw * scale).toInt()
+        val h = (ih * scale).toInt()
+        val left = reveal.centerX() - w / 2
+        val top = reveal.centerY() - h / 2
+        cover.setBounds(left, top, left + w, top + h)
+        cover.alpha = (ghostCoverAlpha * 255f).toInt()
+        canvas.save()
+        canvas.clipRect(reveal)
+        cover.draw(canvas)
+        canvas.restore()
     }
 
     private fun updateGhost(p: Float) {
@@ -1109,15 +1142,26 @@ class FullCoverController(
 
         val arrive = smooth(p / GHOST_IN_END)
         val leave = 1f - smooth((p - GHOST_OUT_START) / (GHOST_OUT_END - GHOST_OUT_START))
-        view.alpha = arrive * leave
+        val card = miniCard
+        if (ghostCover == null && card != null && card.width > 0 && card.height > 0) {
+            val image = (card as? ViewGroup)?.getChildAt(0) as? ImageView
+            var source = image?.drawable
+            // a cover that has just crossfaded in is wrapped: the last layer is the new picture
+            if (source is TransitionDrawable) source = source.getDrawable(source.numberOfLayers - 1)
+            // a copy, so its bounds and alpha don't touch the mini player's own picture
+            ghostCover = source?.constantState?.newDrawable(card.resources)?.mutate()
+        }
+        // starts as the mini artwork and turns into the video frame while already moving
+        ghostCoverAlpha = if (ghostCover != null) 1f - arrive else 0f
+        view.alpha = if (ghostCover != null) leave else arrive * leave
+        view.invalidate()
         view.visibility = View.VISIBLE
         // above the mini player (GlassHelper gives it 9dp) like the square artwork's ghost
         view.elevation = GHOST_Z_DP * density(view) + 8f * density(view) * morphEase
         view.bringToFront()
 
-        // the mini card is only needed underneath while the overlay is arriving
-        val card = miniCard
-        if (card != null && arrive >= 1f) {
+        // the card stays still, so it must not show next to the moving overlay
+        if (card != null && (ghostCover != null || arrive >= 1f)) {
             if (card.alpha != 0f) card.alpha = 0f
             ghostCard = card
         } else {
@@ -1135,6 +1179,7 @@ class FullCoverController(
     private fun hideGhost() {
         ghost?.let { if (it.visibility != View.GONE) it.visibility = View.GONE }
         restoreGhostCard()
+        ghostCover = null
     }
 
     private fun density(v: View) = v.resources.displayMetrics.density

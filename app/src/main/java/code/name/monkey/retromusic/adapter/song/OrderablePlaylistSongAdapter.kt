@@ -111,6 +111,7 @@ class OrderablePlaylistSongAdapter(
 
     override fun onMoveItem(fromPosition: Int, toPosition: Int) {
         dataSet.add(toPosition, dataSet.removeAt(fromPosition))
+        orderChanged = true
     }
 
     override fun onGetItemDraggableRange(holder: ViewHolder, position: Int): ItemDraggableRange? {
@@ -140,7 +141,12 @@ class OrderablePlaylistSongAdapter(
             .into(image)
     }
 
+    // Rewriting an unchanged playlist on every exit reloads other pages during the animation
+    private var orderChanged = false
+
     fun saveSongs(playlistEntity: PlaylistEntity) {
+        if (!orderChanged) return
+        orderChanged = false
         activity.lifecycleScope.launch(Dispatchers.IO) {
             libraryViewModel.insertSongs(dataSet.toSongsEntity(playlistEntity))
         }

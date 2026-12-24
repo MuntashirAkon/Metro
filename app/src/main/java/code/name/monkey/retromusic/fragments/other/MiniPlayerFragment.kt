@@ -146,11 +146,18 @@ open class MiniPlayerFragment : AbsMusicServiceFragment(R.layout.fragment_mini_p
 
     private fun updateSongCover() {
         val song = MusicPlayerRemote.currentSong
-        Glide.with(requireContext())
+        var request = Glide.with(requireContext())
             .load(RetroGlideExtension.getSongModel(song))
-            .transition(RetroGlideExtension.getDefaultTransition())
             .songCoverOptions(song)
-            .into(binding.image)
+            // a fixed size loads even while the mini player is hidden behind the open player,
+            // so the new cover is already there when the sheet is dragged down
+            .override(COVER_SIZE_PX)
+        // keep the old cover until the new one is ready, instead of flashing the placeholder
+        binding.image.drawable?.let { request = request.placeholder(it) }
+        if (binding.image.isShown) {
+            request = request.transition(RetroGlideExtension.getDefaultTransition())
+        }
+        request.into(binding.image)
     }
 
     override fun onServiceConnected() {
@@ -189,6 +196,10 @@ open class MiniPlayerFragment : AbsMusicServiceFragment(R.layout.fragment_mini_p
         } else {
             binding.miniPlayerPlayPauseButton.setImageResource(R.drawable.ic_play_arrow)
         }
+    }
+
+    private companion object {
+        const val COVER_SIZE_PX = 256
     }
 
     class FlingPlayBackController(context: Context) : View.OnTouchListener {
