@@ -1,5 +1,6 @@
 package code.name.monkey.retromusic.service
 
+import androidx.media3.exoplayer.DefaultLoadControl
 import android.content.Context
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -61,6 +62,17 @@ class ExoPlayback(context: Context) : LocalPlayback(context) {
     })
         .setHandleAudioBecomingNoisy(false) // LocalPlayback already does it
         .setWakeMode(C.WAKE_MODE_LOCAL)
+        // The songs are local files: start after 250 ms of audio instead of the streaming default
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    250,
+                    500
+                )
+                .build()
+        )
         .build()
 
     private val sessionId: Int =

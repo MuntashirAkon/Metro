@@ -790,6 +790,9 @@ class MusicService : MediaBrowserServiceCompat(),
     @Synchronized
     fun openTrackAndPrepareNextAt(position: Int, completion: (success: Boolean) -> Unit) {
         this.position = position
+        // Show the chosen song right away instead of after the player has prepared it.
+        // Only the screens are told here; history and the notification still wait.
+        sendBroadcast(Intent(META_CHANGED))
         openCurrent { success ->
             completion(success)
             if (success) {
