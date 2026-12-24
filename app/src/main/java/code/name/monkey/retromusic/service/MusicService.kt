@@ -94,7 +94,6 @@ import code.name.monkey.retromusic.volume.AudioVolumeObserver
 import code.name.monkey.retromusic.volume.OnAudioVolumeChangedListener
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
 import kotlinx.coroutines.*
 import kotlinx.coroutines.Dispatchers.Default
@@ -971,7 +970,7 @@ class MusicService : MediaBrowserServiceCompat(),
 
                     sendChangeInternal(QUEUE_CHANGED)
                     mediaSession?.setQueueTitle(getString(R.string.now_playing_queue))
-                    mediaSession?.setQueue(playingQueue.toMediaSessionQueue())
+                    updateMediaSessionQueue()
                 }
             }
             queuesRestored = true
@@ -1077,7 +1076,7 @@ class MusicService : MediaBrowserServiceCompat(),
                 request.transform(BlurTransformation.Builder(this@MusicService).build())
             }
             request.into(object :
-                CustomTarget<Bitmap?>(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL) {
+                CustomTarget<Bitmap?>(SESSION_ART_SIZE_PX, SESSION_ART_SIZE_PX) {
                 override fun onLoadFailed(errorDrawable: Drawable?) {
                     super.onLoadFailed(errorDrawable)
                     metaData.putBitmap(
@@ -1174,7 +1173,7 @@ class MusicService : MediaBrowserServiceCompat(),
 
             QUEUE_CHANGED -> {
                 mediaSession?.setQueueTitle(getString(R.string.now_playing_queue))
-                mediaSession?.setQueue(playingQueue.toMediaSessionQueue())
+                updateMediaSessionQueue()
                 updateMediaSessionMetaData(::updateMediaSessionPlaybackState) // because playing queue size might have changed
                 saveQueues()
                 if (playingQueue.size > 0) {
@@ -1183,6 +1182,20 @@ class MusicService : MediaBrowserServiceCompat(),
                     stopForegroundAndNotification()
                 }
             }
+        }
+    }
+
+    private var mediaQueueJob: Job? = null
+
+    // A queue can be the whole library: building it on the main thread holds up
+    // both the player (which starts there) and the mini player
+    private fun updateMediaSessionQueue() {
+        val songs = ArrayList(playingQueue)
+        mediaQueueJob?.cancel()
+        mediaQueueJob = serviceScope.launch(Default) {
+            val items = songs.toMediaSessionQueue()
+            ensureActive()
+            mediaSession?.setQueue(items)
         }
     }
 
@@ -1312,7 +1325,7 @@ class MusicService : MediaBrowserServiceCompat(),
                 }
                 if (!changed) return@withContext
                 saveQueues()
-                mediaSession?.setQueue(playingQueue.toMediaSessionQueue())
+                updateMediaSessionQueue()
                 sendChangeInternal(QUEUE_CHANGED)
                 if (currentChanged) {
                     // Not notifyChange(): that would count the song as played again
@@ -1492,6 +1505,8 @@ class MusicService : MediaBrowserServiceCompat(),
     }
 
     companion object {
+        // full-size covers are scaled and sent to the system on the main thread
+        private const val SESSION_ART_SIZE_PX = 512
         val TAG: String = MusicService::class.java.simpleName
         const val RETRO_MUSIC_PACKAGE_NAME = "code.name.monkey.retromusic"
         const val MUSIC_PACKAGE_NAME = "com.android.music"
