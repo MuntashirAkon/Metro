@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -182,6 +183,17 @@ class ExoMixPlayer(context: Context) : LocalPlayback(context) {
         val player = ExoPlayer.Builder(context, factory)
             .setHandleAudioBecomingNoisy(false) // LocalPlayback already does it
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Local files: start after 250 ms of audio, same as ExoPlayback
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                        250,
+                        500
+                    )
+                    .build()
+            )
             .build()
         player.setAudioAttributes(
             androidx.media3.common.AudioAttributes.Builder()
