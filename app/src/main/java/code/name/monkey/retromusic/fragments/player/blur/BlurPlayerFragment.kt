@@ -117,6 +117,8 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         const val CANVAS_FADE_ABOVE_TITLE_DP = 12f
         // Short soft lead-in above that, so the tint does not start with a line
         const val CANVAS_LEAD_IN_DP = 48f
+        // The blend into the solid colour starts this far down from the progress bar to the video's edge
+        const val CANVAS_SOLID_FROM = 0.5f
         // Points used to draw each smooth ramp of the Canvas fade
         const val CANVAS_RAMP_STEPS = 16
 
@@ -264,8 +266,8 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
     /**
      * The Canvas fade: the player colour comes in just above the song title, stays at CANVAS_TINT
-     * down to the progress bar, then eases into the solid colour over everything left down to the
-     * video's edge (below it is the same flat colour).
+     * past the progress bar, then from CANVAS_SOLID_FROM of the way down eases into the solid
+     * colour at the video's edge (below it is the same flat colour).
      */
     private fun updateCanvasFade(root: ViewGroup) {
         val container = _binding?.fullCoverContainer ?: return
@@ -287,6 +289,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         val bar = (topOf(slider) + slider.height / 2f).coerceAtMost(bottom)
         val full = (topOf(title) - CANVAS_FADE_ABOVE_TITLE_DP * density).coerceAtMost(bar)
         val start = full - CANVAS_LEAD_IN_DP * density
+        val solidFrom = bar + (bottom - bar) * CANVAS_SOLID_FROM
         // opacity of the video (1 - strength of the colour)
         val clear = 1f - CANVAS_TINT
         val steps = CANVAS_RAMP_STEPS
@@ -298,7 +301,7 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             val e = t * t * t * (t * (t * 6f - 15f) + 10f)
             ys[i] = start + (full - start) * t
             alphas[i] = 1f - CANVAS_TINT * e
-            ys[steps + 1 + i] = bar + (bottom - bar) * t
+            ys[steps + 1 + i] = solidFrom + (bottom - solidFrom) * t
             alphas[steps + 1 + i] = clear * (1f - e)
         }
         container.setFadeStops(ys, alphas)
