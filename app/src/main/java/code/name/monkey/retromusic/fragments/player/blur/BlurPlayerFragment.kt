@@ -113,13 +113,9 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
 
         // How strong the player colour is over a Canvas behind the title and the progress bar
         const val CANVAS_TINT = 0.8f
-        // The tint is at full strength this far above the song title
+        // The colour starts this far above the song title and reaches CANVAS_TINT at the progress bar
         const val CANVAS_FADE_ABOVE_TITLE_DP = 12f
-        // Short soft lead-in above that, so the tint does not start with a line
-        const val CANVAS_LEAD_IN_DP = 48f
-        // The blend into the solid colour starts this far down from the progress bar to the video's edge
-        const val CANVAS_SOLID_FROM = 0.5f
-        // Points used to draw each smooth ramp of the Canvas fade
+        // Points used to draw the smooth ramp into the solid colour
         const val CANVAS_RAMP_STEPS = 16
 
         // Gap between the end of the list (where its fade reaches zero) and the small cover
@@ -265,9 +261,9 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
     }
 
     /**
-     * The Canvas fade: the player colour comes in just above the song title, stays at CANVAS_TINT
-     * past the progress bar, then from CANVAS_SOLID_FROM of the way down eases into the solid
-     * colour at the video's edge (below it is the same flat colour).
+     * The Canvas fade: the player colour fades in from just above the song title up to
+     * CANVAS_TINT at the progress bar, then eases into the solid colour over everything left down
+     * to the video's edge (below it is the same flat colour).
      */
     private fun updateCanvasFade(root: ViewGroup) {
         val container = _binding?.fullCoverContainer ?: return
@@ -287,22 +283,25 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         }
 
         val bar = (topOf(slider) + slider.height / 2f).coerceAtMost(bottom)
-        val full = (topOf(title) - CANVAS_FADE_ABOVE_TITLE_DP * density).coerceAtMost(bar)
-        val start = full - CANVAS_LEAD_IN_DP * density
-        val solidFrom = bar + (bottom - bar) * CANVAS_SOLID_FROM
+        val start = (topOf(title) - CANVAS_FADE_ABOVE_TITLE_DP * density).coerceAtMost(bar)
+        val step = (bar - start) / 4f
         // opacity of the video (1 - strength of the colour)
         val clear = 1f - CANVAS_TINT
+        // share of CANVAS_TINT reached at each quarter of the way from the title to the bar
+        val rise = floatArrayOf(0f, 0.19f, 0.51f, 0.8f)
         val steps = CANVAS_RAMP_STEPS
-        val ys = FloatArray((steps + 1) * 2)
+        val ys = FloatArray(rise.size + steps + 1)
         val alphas = FloatArray(ys.size)
+        for (i in rise.indices) {
+            ys[i] = start + step * i
+            alphas[i] = 1f - CANVAS_TINT * rise[i]
+        }
         for (i in 0..steps) {
             val t = i / steps.toFloat()
-            // smootherstep: no visible corner where a ramp begins or ends
+            // smootherstep: no visible corner where the ramp begins or ends
             val e = t * t * t * (t * (t * 6f - 15f) + 10f)
-            ys[i] = start + (full - start) * t
-            alphas[i] = 1f - CANVAS_TINT * e
-            ys[steps + 1 + i] = solidFrom + (bottom - solidFrom) * t
-            alphas[steps + 1 + i] = clear * (1f - e)
+            ys[rise.size + i] = bar + (bottom - bar) * t
+            alphas[rise.size + i] = clear * (1f - e)
         }
         container.setFadeStops(ys, alphas)
     }
