@@ -112,14 +112,17 @@ abstract class AbsThemeActivity : ATHToolbarActivity(), Runnable {
         val current = resources.configuration
         val width = current.smallestScreenWidthDp
         // tablets keep their own layouts
-        if (width <= DESIGN_WIDTH_DP || width >= TABLET_WIDTH_DP) return this
-        val scale = width / DESIGN_WIDTH_DP.toFloat()
+        if (width >= TABLET_WIDTH_DP) return this
+        val scale = (width / DESIGN_WIDTH_DP.toFloat()).coerceAtLeast(1f)
+        if (scale == 1f && current.fontScale <= 1f) return this
         val override = Configuration().apply {
-            fontScale = 0f // 0 = keep the user's font size
+            // some phones report a larger font than their own settings show: never go above 1,
+            // a smaller font chosen by the user stays
+            fontScale = current.fontScale.coerceAtMost(1f)
             densityDpi = (current.densityDpi * scale).roundToInt()
             screenWidthDp = (current.screenWidthDp / scale).roundToInt()
             screenHeightDp = (current.screenHeightDp / scale).roundToInt()
-            smallestScreenWidthDp = DESIGN_WIDTH_DP
+            smallestScreenWidthDp = (width / scale).roundToInt()
         }
         return createConfigurationContext(override)
     }
