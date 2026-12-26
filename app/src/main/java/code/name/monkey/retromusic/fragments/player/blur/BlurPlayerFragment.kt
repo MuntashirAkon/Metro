@@ -14,6 +14,7 @@
  */
 package code.name.monkey.retromusic.fragments.player.blur
 
+import androidx.constraintlayout.widget.ConstraintLayout
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
@@ -106,13 +107,16 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         // Corner radius of the small cover
         const val COVER_CORNER_DP = 8f
 
-        // Where the video cover ends (fraction of the screen height, see fragment_blur.xml). A
-        // Spotify Canvas ends around the progress bar (0.69), starts fading just above the song title and
-        // melts into the player colour over CANVAS_FADE_DP; Apple's video keeps 0.575 and a 200dp fade.
+        // Where Apple's video cover ends (fraction of the screen height, see fragment_blur.xml).
+        // A Spotify Canvas instead keeps its own shape and fades as described in updateCanvasFade.
         const val FULL_COVER_BOTTOM = 0.575f
-        const val CANVAS_COVER_BOTTOM = 0.69f
-        const val CANVAS_FADE_DP = 130f
-        const val DEFAULT_FADE_DP = 200f
+
+        // How strong the player colour is over a Canvas from the progress bar down
+        const val CANVAS_TINT = 0.75f
+        // The colour starts this far above the song title
+        const val CANVAS_FADE_ABOVE_TITLE_DP = 12f
+        // Over its last part the tint becomes solid, so the video's edge leaves no line
+        const val CANVAS_EDGE_DP = 40f
 
         // Gap between the end of the list (where its fade reaches zero) and the small cover
         const val LIST_BOTTOM_GAP_DP = 6f
@@ -225,16 +229,69 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
             covers = whichFragment(R.id.playerAlbumCoverFragment),
             onColorSource = ::onColorSource,
         ).also { controller ->
-            // A Spotify Canvas gets a taller cover that fades out around the song title
-            controller.onCanvasLayout = { on ->
-                _binding?.let { b ->
-                    b.fullCoverBottomGuideline?.setGuidelinePercent(
-                        if (on) CANVAS_COVER_BOTTOM else FULL_COVER_BOTTOM
-                    )
-                    b.fullCoverContainer?.fadeHeightDp = if (on) CANVAS_FADE_DP else DEFAULT_FADE_DP
-                }
+            controller.onCanvasLayout = { ratio ->
+                canvasRatio = ratio
+                applyCanvasLayout()
             }
         }
+        // the fade depends on the container's final size
+        container.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            v.post { applyCanvasLayout() }
+        }
+    }
+
+    /** Height / width of the Spotify Canvas on screen, null when there is none. */
+    private var canvasRatio: Float? = null
+
+    /** A Spotify Canvas covers the screen from the top at full width, in its own shape. */
+    private fun applyCanvasLayout() {
+        val b = _binding ?: return
+        val guideline = b.fullCoverBottomGuideline ?: return
+        val container = b.fullCoverContainer ?: return
+        val root = b.root as ViewGroup
+        val ratio = canvasRatio
+        var percent = FULL_COVER_BOTTOM
+        if (ratio != null) {
+            if (root.width <= 0 || root.height <= 0) return
+            percent = (root.width * ratio / root.height).coerceAtMost(1f)
+        }
+        val params = guideline.layoutParams as ConstraintLayout.LayoutParams
+        if (abs(params.guidePercent - percent) > 0.0005f) guideline.setGuidelinePercent(percent)
+        if (ratio == null) container.setFadeStops(null, null) else updateCanvasFade(root)
+    }
+
+    /**
+     * The Canvas fade: clear video down to just above the song title, the player colour fading in
+     * up to CANVAS_TINT at the progress bar, see-through from there, solid at the video's edge
+     * (below it is the same flat colour).
+     */
+    private fun updateCanvasFade(root: ViewGroup) {
+        val container = _binding?.fullCoverContainer ?: return
+        if (!::playbackControlsFragment.isInitialized) return
+        val controls = playbackControlsFragment.view ?: return
+        val title = controls.findViewById<View>(R.id.title) ?: return
+        val slider = controls.findViewById<View>(R.id.progressSlider) ?: return
+        val bottom = container.height.toFloat()
+        if (bottom <= 0f || title.height <= 0 || slider.height <= 0) return
+        val density = resources.displayMetrics.density
+        val rect = Rect()
+
+        fun topOf(v: View): Float {
+            v.getDrawingRect(rect)
+            root.offsetDescendantRectToMyCoords(v, rect)
+            return (rect.top - container.top).toFloat()
+        }
+
+        val bar = (topOf(slider) + slider.height / 2f).coerceAtMost(bottom)
+        val start = (topOf(title) - CANVAS_FADE_ABOVE_TITLE_DP * density).coerceAtMost(bar)
+        val edge = (bottom - CANVAS_EDGE_DP * density).coerceAtLeast(bar)
+        val step = (bar - start) / 4f
+        val clear = 1f - CANVAS_TINT
+        container.setFadeStops(
+            floatArrayOf(start, start + step, start + 2 * step, start + 3 * step, bar, edge, bottom),
+            // opacity of the video (1 - strength of the colour)
+            floatArrayOf(1f, 0.86f, 0.62f, 0.40f, clear, clear, 0f),
+        )
     }
 
     private fun onColorSource(songId: Long, videoFrame: Bitmap?, isCanvas: Boolean) {
@@ -272,7 +329,12 @@ class BlurPlayerFragment : AbsPlayerFragment(R.layout.fragment_blur),
         val fw = frame.width
         val fh = frame.height
         if (fw <= 0 || fh <= 0) return null
-        val containerH = h * if (videoIsCanvas) CANVAS_COVER_BOTTOM else FULL_COVER_BOTTOM
+        // a Canvas is as tall as its own shape makes it at full width
+        val containerH = if (videoIsCanvas) {
+            (w * fh / fw.toFloat()).coerceAtMost(h.toFloat())
+        } else {
+            h * FULL_COVER_BOTTOM
+        }
         val scale = max(w.toFloat() / fw, containerH / fh)
         val visibleH = (containerH / scale).coerceAtMost(fh.toFloat())
         // a Canvas sits lower: only part of what is cropped goes from the top

@@ -91,10 +91,14 @@ class FullCoverController(
      */
     private val onColorSource: (songId: Long, videoFrame: Bitmap?, isCanvas: Boolean) -> Unit,
 ) {
-    /** The container now holds a Spotify Canvas (true) or not: the player lays the cover out for it. */
-    var onCanvasLayout: ((Boolean) -> Unit)? = null
+    /**
+     * The container now holds a Spotify Canvas (its height / width) or not (null): the player
+     * lays the cover out for it.
+     */
+    var onCanvasLayout: ((Float?) -> Unit)? = null
 
     private var canvasLayout = false
+    private var canvasRatio: Float? = null
 
     /**
      * [albumId] is the key of the video: the album id for Apple's album video, or a negative
@@ -557,17 +561,28 @@ class FullCoverController(
 
     // ------------------------------------------------------------------ Spotify Canvas framing
     //
-    // A Canvas is a tall (9:16) video that is cropped to the cover. Instead of cropping the same
-    // amount from the top and the bottom, it sits lower: only CANVAS_TOP_CROP of the cropped part
-    // is cut from the top, so more of the top of the picture stays visible. Apple's video is
-    // not touched.
+    // A Canvas is shown in its own shape: the player makes the container as tall as the video at
+    // full width. Only a screen shorter than that crops it, and then mostly from the bottom
+    // (CANVAS_TOP_CROP). Apple's video is not touched.
 
     private fun updateCanvasLayout() {
         val now = content?.video?.albumId?.let { isCanvasKey(it) } == true
-        if (now == canvasLayout) return
+        val ratio = if (now) shownRatio() else null
+        if (now == canvasLayout && ratio == canvasRatio) return
         canvasLayout = now
-        onCanvasLayout?.invoke(now)
+        canvasRatio = ratio
+        onCanvasLayout?.invoke(ratio)
         applyCanvasFraming()
+    }
+
+    /** Height / width of the Canvas on screen: from the player, else its saved frame, else 9:16. */
+    private fun shownRatio(): Float {
+        val size = content?.player?.videoSize
+        if (size != null && size.width > 0 && size.height > 0) {
+            return size.height / (size.width * size.pixelWidthHeightRatio)
+        }
+        val frame = content?.frame
+        return if (frame != null) frame.height / frame.width.toFloat() else 16f / 9f
     }
 
     private fun cropMatrix(bw: Int, bh: Int, vw: Int, vh: Int): Matrix {
@@ -785,7 +800,10 @@ class FullCoverController(
             }
 
             override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
-                if (content === target && target.player === exo) applyCanvasFraming()
+                if (content === target && target.player === exo) {
+                    applyCanvasFraming()
+                    invalidate() // the container may need another height
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {

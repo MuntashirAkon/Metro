@@ -29,6 +29,22 @@ class BottomFadeFrameLayout @JvmOverloads constructor(
             invalidate()
         }
 
+    // Custom fade (see setFadeStops); null = the default fade over [fadeHeightDp]
+    private var stopYs: FloatArray? = null
+    private var stopAlphas: FloatArray? = null
+
+    /**
+     * Replaces the default fade: the content has opacity [alphas][i] at [ys][i] pixels from the
+     * top (ascending), blended linearly in between. Pass null to go back to the default fade.
+     */
+    fun setFadeStops(ys: FloatArray?, alphas: FloatArray?) {
+        if (stopYs.contentEquals(ys) && stopAlphas.contentEquals(alphas)) return
+        stopYs = ys
+        stopAlphas = alphas
+        rebuildMask()
+        invalidate()
+    }
+
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
@@ -41,6 +57,19 @@ class BottomFadeFrameLayout @JvmOverloads constructor(
     private fun rebuildMask() {
         val h = height.toFloat()
         if (h <= 0f) return
+        val ys = stopYs
+        val alphas = stopAlphas
+        if (ys != null && alphas != null) {
+            val top = ys.first()
+            val length = (ys.last() - top).coerceAtLeast(1f)
+            maskPaint.shader = LinearGradient(
+                0f, top, 0f, top + length,
+                IntArray(ys.size) { ((alphas[it] * 255f).toInt() shl 24) or 0xFFFFFF },
+                FloatArray(ys.size) { ((ys[it] - top) / length).coerceIn(0f, 1f) },
+                Shader.TileMode.CLAMP,
+            )
+            return
+        }
         val fade = min(fadeHeightDp * resources.displayMetrics.density, h)
         // Eased fade (not linear) so there is no visible "line" where it starts.
         maskPaint.shader = LinearGradient(
