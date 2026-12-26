@@ -58,16 +58,10 @@
                 tools:text="@tools:sample/lorem[100]" />
         </ScrollView>
 
-        <code.name.monkey.retromusic.lyrics.LrcView
+        <code.name.monkey.retromusic.lyrics.word.AppleLyricsView
             android:id="@+id/lyricsView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior"
-            app:lrcLabel="@string/no_lyrics_found"
-            app:lrcNormalTextSize="24sp"
-            app:lrcPadding="24dp"
-            app:lrcTextGravity="left"
-            app:lrcTextSize="28sp" />
+            android:layout_height="match_parent" />
 
         <TextView
             android:id="@+id/noLyricsFound"
@@ -89,4 +83,17 @@
         android:clickable="true"
         android:focusable="true"
         app:srcCompat="@drawable/ic_edit" />
+
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/translateButton"
+        style="@style/Widget.Material3.FloatingActionButton.Primary"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="16dp"
+        android:clickable="true"
+        android:contentDescription="@string/lyrics_translate"
+        android:focusable="true"
+        android:visibility="gone"
+        app:srcCompat="@drawable/ic_translate_lyrics" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

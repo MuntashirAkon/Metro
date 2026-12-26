@@ -15,6 +15,7 @@
 package code.name.monkey.retromusic.activities.base
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +30,7 @@ import code.name.monkey.retromusic.extensions.*
 import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.theme.getNightMode
 import code.name.monkey.retromusic.util.theme.getThemeResValue
+import kotlin.math.roundToInt
 
 abstract class AbsThemeActivity : ATHToolbarActivity(), Runnable {
 
@@ -101,6 +103,32 @@ abstract class AbsThemeActivity : ATHToolbarActivity(), Runnable {
     }
 
     override fun attachBaseContext(newBase: Context?) {
-        super.attachBaseContext(newBase)
+        super.attachBaseContext(newBase?.withDesignWidth())
+    }
+
+    // The screens are laid out for a 360dp wide phone. On a wider phone the same dp cover less of
+    // the screen and everything looks small, so the density goes up until the width is 360dp again.
+    private fun Context.withDesignWidth(): Context {
+        val current = resources.configuration
+        val width = current.smallestScreenWidthDp
+        // tablets keep their own layouts
+        if (width >= TABLET_WIDTH_DP) return this
+        val scale = (width / DESIGN_WIDTH_DP.toFloat()).coerceAtLeast(1f)
+        if (scale == 1f && current.fontScale <= 1f) return this
+        val override = Configuration().apply {
+            // some phones report a larger font than their own settings show: never go above 1,
+            // a smaller font chosen by the user stays
+            fontScale = current.fontScale.coerceAtMost(1f)
+            densityDpi = (current.densityDpi * scale).roundToInt()
+            screenWidthDp = (current.screenWidthDp / scale).roundToInt()
+            screenHeightDp = (current.screenHeightDp / scale).roundToInt()
+            smallestScreenWidthDp = (width / scale).roundToInt()
+        }
+        return createConfigurationContext(override)
+    }
+
+    private companion object {
+        const val DESIGN_WIDTH_DP = 360
+        const val TABLET_WIDTH_DP = 600
     }
 }

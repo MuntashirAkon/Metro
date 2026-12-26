@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="metro_glass_header">Glass</string>
+    <string name="metro_glass_enable_title">Glass effect</string>
+    <string name="metro_glass_enable_summary">Frosted glass behind the bottom bar and the mini player</string>
+    <string name="metro_glass_compact_title">Compact bar on detail pages</string>
+    <string name="metro_glass_compact_summary">On album, artist and playlist pages the bar folds into the icon of the page you came from, next to the mini player</string>
+    <string name="metro_glass_material">Material</string>
+    <string name="metro_glass_colour">Colour</string>
+    <string name="metro_glass_frost">Frost (dp)</string>
+    <string name="metro_glass_film">Film</string>
+    <string name="metro_glass_tint">Tint</string>
+    <string name="metro_glass_darkness">Darkness</string>
+    <string name="metro_glass_darkness_summary">How dark all the glass is: bottom bar, mini player, search bar, menus, dialogs and cards. 0 follows the page behind it; from 35 the text turns white</string>
+
+    <string-array name="metro_glass_material_titles">
+        <item>Fastest</item>
+        <item>Balanced</item>
+        <item>Quality</item>
+    </string-array>
+    <string-array name="metro_glass_material_values">
+        <item>fastest</item>
+        <item>balanced</item>
+        <item>quality</item>
+    </string-array>
+
+    <string-array name="metro_glass_tint_titles">
+        <item>None</item>
+        <item>Accent</item>
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Cyan</item>
+        <item>Blue</item>
+        <item>Purple</item>
+        <item>Pink</item>
+    </string-array>
+    <string-array name="metro_glass_tint_values">
+        <item>none</item>
+        <item>accent</item>
+        <item>red</item>
+        <item>orange</item>
+        <item>yellow</item>
+        <item>green</item>
+        <item>cyan</item>
+        <item>blue</item>
+        <item>purple</item>
+        <item>pink</item>
+    </string-array>
+</resources>

@@ -21,7 +21,9 @@ import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.os.bundleOf
+import androidx.core.view.updatePadding
 import androidx.fragment.app.findFragment
+import androidx.navigation.NavOptions
 import androidx.navigation.findNavController
 import androidx.navigation.fragment.FragmentNavigatorExtras
 import androidx.recyclerview.widget.GridLayoutManager
@@ -34,6 +36,7 @@ import code.name.monkey.retromusic.adapter.song.SongAdapter
 import code.name.monkey.retromusic.fragments.home.HomeFragment
 import code.name.monkey.retromusic.interfaces.IAlbumClickListener
 import code.name.monkey.retromusic.interfaces.IArtistClickListener
+import code.name.monkey.retromusic.interfaces.IMultiArtistClickListener
 import code.name.monkey.retromusic.model.Album
 import code.name.monkey.retromusic.model.Artist
 import code.name.monkey.retromusic.model.Home
@@ -41,7 +44,8 @@ import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.util.PreferenceUtil
 
 class HomeAdapter(private val activity: AppCompatActivity) :
-    RecyclerView.Adapter<RecyclerView.ViewHolder>(), IArtistClickListener, IAlbumClickListener {
+    RecyclerView.Adapter<RecyclerView.ViewHolder>(), IArtistClickListener, IAlbumClickListener,
+    IMultiArtistClickListener {
 
     private var list = listOf<Home>()
 
@@ -69,10 +73,9 @@ class HomeAdapter(private val activity: AppCompatActivity) :
                 val viewHolder = holder as AlbumViewHolder
                 viewHolder.bindView(home)
                 viewHolder.clickableArea.setOnClickListener {
-                    it.findFragment<HomeFragment>().setSharedAxisXTransitions()
-                    activity.findNavController(R.id.fragment_container).navigate(
+                    it.findFragment<HomeFragment>().slideTo(
                         R.id.detailListFragment,
-                        bundleOf("type" to RECENT_ALBUMS)
+                        bundleOf("type" to RECENT_ALBUMS, EXTRA_SLIDE_NAV to true)
                     )
                 }
             }
@@ -80,10 +83,9 @@ class HomeAdapter(private val activity: AppCompatActivity) :
                 val viewHolder = holder as AlbumViewHolder
                 viewHolder.bindView(home)
                 viewHolder.clickableArea.setOnClickListener {
-                    it.findFragment<HomeFragment>().setSharedAxisXTransitions()
-                    activity.findNavController(R.id.fragment_container).navigate(
+                    it.findFragment<HomeFragment>().slideTo(
                         R.id.detailListFragment,
-                        bundleOf("type" to TOP_ALBUMS)
+                        bundleOf("type" to TOP_ALBUMS, EXTRA_SLIDE_NAV to true)
                     )
                 }
             }
@@ -91,10 +93,9 @@ class HomeAdapter(private val activity: AppCompatActivity) :
                 val viewHolder = holder as ArtistViewHolder
                 viewHolder.bindView(home)
                 viewHolder.clickableArea.setOnClickListener {
-                    it.findFragment<HomeFragment>().setSharedAxisXTransitions()
-                    activity.findNavController(R.id.fragment_container).navigate(
+                    it.findFragment<HomeFragment>().slideTo(
                         R.id.detailListFragment,
-                        bundleOf("type" to RECENT_ARTISTS)
+                        bundleOf("type" to RECENT_ARTISTS, EXTRA_SLIDE_NAV to true)
                     )
                 }
             }
@@ -102,10 +103,9 @@ class HomeAdapter(private val activity: AppCompatActivity) :
                 val viewHolder = holder as ArtistViewHolder
                 viewHolder.bindView(home)
                 viewHolder.clickableArea.setOnClickListener {
-                    it.findFragment<HomeFragment>().setSharedAxisXTransitions()
-                    activity.findNavController(R.id.fragment_container).navigate(
+                    it.findFragment<HomeFragment>().slideTo(
                         R.id.detailListFragment,
-                        bundleOf("type" to TOP_ARTISTS)
+                        bundleOf("type" to TOP_ARTISTS, EXTRA_SLIDE_NAV to true)
                     )
                 }
             }
@@ -113,10 +113,9 @@ class HomeAdapter(private val activity: AppCompatActivity) :
                 val viewHolder = holder as PlaylistViewHolder
                 viewHolder.bindView(home)
                 viewHolder.clickableArea.setOnClickListener {
-                    it.findFragment<HomeFragment>().setSharedAxisXTransitions()
-                    activity.findNavController(R.id.fragment_container).navigate(
+                    it.findFragment<HomeFragment>().slideTo(
                         R.id.detailListFragment,
-                        bundleOf("type" to FAVOURITES)
+                        bundleOf("type" to FAVOURITES, EXTRA_SLIDE_NAV to true)
                     )
                 }
             }
@@ -129,6 +128,8 @@ class HomeAdapter(private val activity: AppCompatActivity) :
 
     @SuppressLint("NotifyDataSetChanged")
     fun swapData(sections: List<Home>) {
+        // same sections again (e.g. a reload when coming back to the page): nothing to redraw
+        if (sections == list) return
         list = sections
         notifyDataSetChanged()
     }
@@ -175,10 +176,19 @@ class HomeAdapter(private val activity: AppCompatActivity) :
         val recyclerView: RecyclerView = itemView.findViewById(R.id.recyclerView)
         val title: AppCompatTextView = itemView.findViewById(R.id.title)
         val clickableArea: ViewGroup = itemView.findViewById(R.id.clickable_area)
+
+        init {
+            // In section_recycler_view the cards start 8dp to the left of the title. Shift them so
+            // the cards, the titles and the search bar all share the same left edge.
+            recyclerView.clipToPadding = false
+            recyclerView.updatePadding(
+                left = recyclerView.paddingLeft + (8 * itemView.resources.displayMetrics.density).toInt()
+            )
+        }
     }
 
     private fun artistsAdapter(artists: List<Artist>) =
-        ArtistAdapter(activity, artists, PreferenceUtil.homeArtistGridStyle, this)
+        ArtistAdapter(activity, artists, PreferenceUtil.homeArtistGridStyle, this, null, this)
 
     private fun albumAdapter(albums: List<Album>) =
         AlbumAdapter(activity, albums, PreferenceUtil.homeAlbumGridStyle, this)
@@ -189,25 +199,20 @@ class HomeAdapter(private val activity: AppCompatActivity) :
     private fun linearLayoutManager() =
         LinearLayoutManager(activity, LinearLayoutManager.HORIZONTAL, false)
 
+    // HomeAdapter isn't a Fragment, so we reach the host (HomeFragment) through the view.
+    // HomeFragment.slideTo() clears its transitions and opens the page with the slide NavOptions.
     override fun onArtist(artistId: Long, view: View) {
-        activity.findNavController(R.id.fragment_container).navigate(
-            R.id.artistDetailsFragment,
-            bundleOf(EXTRA_ARTIST_ID to artistId),
-            null,
-            FragmentNavigatorExtras(
-                view to artistId.toString()
-            )
-        )
+        view.findFragment<HomeFragment>()
+            .slideTo(R.id.artistDetailsFragment, bundleOf(EXTRA_ARTIST_ID to artistId))
+    }
+
+    override fun onMultiArtist(artistName: String, view: View) {
+        view.findFragment<HomeFragment>()
+            .slideTo(R.id.multiArtistDetailsFragment, bundleOf(EXTRA_ARTIST_NAME to artistName))
     }
 
     override fun onAlbumClick(albumId: Long, view: View) {
-        activity.findNavController(R.id.fragment_container).navigate(
-            R.id.albumDetailsFragment,
-            bundleOf(EXTRA_ALBUM_ID to albumId),
-            null,
-            FragmentNavigatorExtras(
-                view to albumId.toString()
-            )
-        )
+        view.findFragment<HomeFragment>()
+            .slideTo(R.id.albumDetailsFragment, bundleOf(EXTRA_ALBUM_ID to albumId))
     }
 }

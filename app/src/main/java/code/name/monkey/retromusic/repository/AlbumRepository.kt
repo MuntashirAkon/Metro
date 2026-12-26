@@ -59,12 +59,14 @@ class RealAlbumRepository(private val songRepository: RealSongRepository) :
     }
 
     override fun album(albumId: Long): Album {
-        val cursor = songRepository.makeSongCursor(
-            AudioColumns.ALBUM_ID + "=?",
-            arrayOf(albumId.toString()),
-            getSongLoaderSortOrder()
+        // MediaStore can give one album several ids, so group first and then pick
+        val allSongs = songRepository.songs(
+            songRepository.makeSongCursor(null, null, getSongLoaderSortOrder())
         )
-        val songs = songRepository.songs(cursor)
+        val songs = groupByAlbum(allSongs)
+            .filter { group -> group.any { it.albumId == albumId } }
+            .maxByOrNull { group -> group.count { it.albumId == albumId } }
+            .orEmpty()
         val album = Album(albumId, songs)
         return sortAlbumSongs(album)
     }
@@ -75,7 +77,13 @@ class RealAlbumRepository(private val songRepository: RealSongRepository) :
         songs: List<Song>,
         sorted: Boolean = true
     ): List<Album> {
-        val grouped = songs.groupBy { it.albumId }.map { Album(it.key, it.value) }
+        val grouped = groupByAlbum(songs).map { group ->
+            // The id most of the songs have, so it stays the same between loads
+            val id = group.groupingBy { it.albumId }.eachCount().entries
+                .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
+                .first().key
+            Album(id, group)
+        }
         if (!sorted) return grouped
         val collator = Collator.getInstance()
         return when (PreferenceUtil.albumSortOrder) {
@@ -93,6 +101,26 @@ class RealAlbumRepository(private val songRepository: RealSongRepository) :
             }
             else -> grouped
         }
+    }
+
+    /**
+     * An album is its name plus its Album Artist. A song without an Album Artist stays with
+     * the songs that share its MediaStore album id.
+     */
+    private fun groupByAlbum(songs: List<Song>): List<List<Song>> {
+        fun tagKey(song: Song): String? {
+            val artist = song.albumArtist?.trim()?.lowercase()
+            if (artist.isNullOrEmpty()) return null
+            return song.albumName.trim().lowercase() + "\u0000" + artist
+        }
+
+        val keyById = HashMap<Long, String>()
+        for (song in songs) {
+            val key = tagKey(song) ?: continue
+            keyById.getOrPut(song.albumId) { key }
+        }
+        return songs.groupBy { tagKey(it) ?: keyById[it.albumId] ?: it.albumId.toString() }
+            .values.toList()
     }
 
     private fun sortAlbumSongs(album: Album): Album {

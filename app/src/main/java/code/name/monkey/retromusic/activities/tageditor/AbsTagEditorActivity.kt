@@ -22,7 +22,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.animation.OvershootInterpolator
@@ -41,17 +40,18 @@ import code.name.monkey.retromusic.extensions.accentColor
 import code.name.monkey.retromusic.extensions.colorButtons
 import code.name.monkey.retromusic.extensions.hideSoftKeyboard
 import code.name.monkey.retromusic.extensions.setTaskDescriptionColorAuto
+import code.name.monkey.retromusic.extensions.showToast
 import code.name.monkey.retromusic.model.ArtworkInfo
 import code.name.monkey.retromusic.model.AudioTagInfo
 import code.name.monkey.retromusic.repository.Repository
+import code.name.monkey.retromusic.util.AudioTags
 import code.name.monkey.retromusic.util.logD
-import code.name.monkey.retromusic.util.logE
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
-import org.jaudiotagger.audio.AudioFile
-import org.jaudiotagger.audio.AudioFileIO
+import kotlinx.coroutines.withContext
 import org.jaudiotagger.tag.FieldKey
 import org.koin.android.ext.android.inject
 import java.io.File
@@ -71,7 +71,7 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
     private var savedArtworkInfo: ArtworkInfo? = null
     private var _binding: VB? = null
     protected val binding: VB get() = _binding!!
-    private var cacheFiles = listOf<File>()
+    private var cacheFiles = listOf<File?>()
 
     abstract val bindingInflater: (LayoutInflater) -> VB
 
@@ -94,132 +94,52 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
                 .show()
                 .colorButtons()
 
+    /** The tags of the first song, read once. */
+    private val tags by lazy { songPaths?.firstOrNull()?.let { AudioTags.read(it) } }
+
     internal val albumArtist: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ALBUM_ARTIST)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ALBUM_ARTIST)
 
     protected val songTitle: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.TITLE)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.TITLE)
+
     protected val composer: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.COMPOSER)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.COMPOSER)
 
     protected val albumTitle: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ALBUM)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ALBUM)
 
     protected val artistName: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ARTIST)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ARTIST)
 
     protected val albumArtistName: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.ALBUM_ARTIST)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.ALBUM_ARTIST)
 
     protected val genreName: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.GENRE)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.GENRE)
 
     protected val songYear: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.YEAR)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.YEAR)
 
     protected val trackNumber: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.TRACK)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.TRACK)
 
     protected val discNumber: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.DISC_NO)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.DISC_NO)
+
+    protected val trackTotal: String?
+        get() = tags?.get(FieldKey.TRACK_TOTAL)
+
+    protected val discTotal: String?
+        get() = tags?.get(FieldKey.DISC_TOTAL)
 
     protected val lyrics: String?
-        get() {
-            return try {
-                getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.getFirst(FieldKey.LYRICS)
-            } catch (e: Exception) {
-                logE(e)
-                null
-            }
-        }
+        get() = tags?.get(FieldKey.LYRICS)
 
     protected val albumArt: Bitmap?
         get() {
-            try {
-                val artworkTag = getAudioFile(songPaths!![0]).tagOrCreateAndSetDefault.firstArtwork
-                if (artworkTag != null) {
-                    val artworkBinaryData = artworkTag.binaryData
-                    return BitmapFactory.decodeByteArray(
-                        artworkBinaryData,
-                        0,
-                        artworkBinaryData.size
-                    )
-                }
-                return null
-            } catch (e: Exception) {
-                logE(e)
-                return null
-            }
+            val data = songPaths?.firstOrNull()?.let { AudioTags.cover(it) } ?: return null
+            return BitmapFactory.decodeByteArray(data, 0, data.size)
         }
 
     private val pickArtworkImage =
@@ -266,7 +186,7 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
         editorImage.setOnClickListener { show }
     }
 
-    private fun startImagePicker() {
+    protected fun startImagePicker() {
         pickArtworkImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
@@ -373,70 +293,34 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
                     val pendingIntent =
                         MediaStore.createWriteRequest(contentResolver, getSongUris())
                     launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+                } else {
+                    withContext(Dispatchers.Main) {
+                        showToast(R.string.could_not_write_tags_to_file)
+                    }
                 }
             } else {
-                TagWriter.writeTagsToFiles(
+                val ok = TagWriter.writeTagsToFiles(
                     this@AbsTagEditorActivity, AudioTagInfo(
                         songPaths,
                         fieldKeyValueMap,
                         artworkInfo
                     )
                 )
-            }
-        }
-    }
-
-    private fun writeTags(paths: List<String>?) {
-        GlobalScope.launch {
-            if (VersionUtils.hasR()) {
-                cacheFiles = TagWriter.writeTagsToFilesR(
-                    this@AbsTagEditorActivity, AudioTagInfo(
-                        paths,
-                        savedTags,
-                        savedArtworkInfo
-                    )
-                )
-                val pendingIntent = MediaStore.createWriteRequest(contentResolver, getSongUris())
-
-                launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-            } else {
-                TagWriter.writeTagsToFiles(
-                    this@AbsTagEditorActivity, AudioTagInfo(
-                        paths,
-                        savedTags,
-                        savedArtworkInfo
-                    )
-                )
-            }
-        }
-    }
-
-    private lateinit var audioFile: AudioFile
-
-    private fun getAudioFile(path: String): AudioFile {
-        return try {
-            if (!this::audioFile.isInitialized) {
-                audioFile = AudioFileIO.read(File(path))
-            }
-            audioFile
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not read audio file $path", e)
-            AudioFile()
-        }
-    }
-
-    private fun writeToFiles(songUris: List<Uri>, cacheFiles: List<File>) {
-        if (cacheFiles.size == songUris.size) {
-            for (i in cacheFiles.indices) {
-                contentResolver.openOutputStream(songUris[i])?.use { output ->
-                    cacheFiles[i].inputStream().use { input ->
-                        input.copyTo(output)
-                    }
+                if (!ok) withContext(Dispatchers.Main) {
+                    showToast(R.string.could_not_write_tags_to_file)
                 }
             }
         }
+    }
+
+    private fun writeToFiles(songUris: List<Uri>, cacheFiles: List<File?>) {
+        val paths = getSongPaths()
         lifecycleScope.launch {
-            TagWriter.scan(this@AbsTagEditorActivity, getSongPaths())
+            val ok = TagWriter.commitCacheFiles(
+                this@AbsTagEditorActivity, cacheFiles, songUris, paths
+            )
+            if (!ok) showToast(R.string.could_not_write_tags_to_file)
+            TagWriter.scan(this@AbsTagEditorActivity, paths)
         }
     }
 
@@ -444,14 +328,13 @@ abstract class AbsTagEditorActivity<VB : ViewBinding> : AbsBaseActivity() {
         super.onDestroy()
         // Delete Cache Files
         cacheFiles.forEach { file ->
-            file.delete()
+            file?.delete()
         }
     }
 
     companion object {
         const val EXTRA_ID = "extra_id"
         const val EXTRA_PALETTE = "extra_palette"
-        private val TAG = AbsTagEditorActivity::class.java.simpleName
         private const val REQUEST_CODE_SELECT_IMAGE = 1000
     }
 }

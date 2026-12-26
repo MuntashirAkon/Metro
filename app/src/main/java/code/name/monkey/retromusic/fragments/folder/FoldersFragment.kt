@@ -13,6 +13,7 @@
  */
 package code.name.monkey.retromusic.fragments.folder
 
+import code.name.monkey.retromusic.views.GlassPopupMenu
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Bundle
@@ -24,8 +25,11 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.core.os.BundleCompat
 import androidx.core.text.parseAsHtml
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.loader.app.LoaderManager
 import androidx.loader.content.Loader
@@ -58,6 +62,7 @@ import code.name.monkey.retromusic.misc.WrappedAsyncTaskLoader
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.providers.BlacklistStore
 import code.name.monkey.retromusic.util.FileUtil
+import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.PreferenceUtil.startDirectory
 import code.name.monkey.retromusic.util.ThemedFastScroller.create
 import code.name.monkey.retromusic.util.getExternalStorageDirectory
@@ -100,7 +105,6 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         _binding = FragmentFolderBinding.bind(view)
-        mainActivity.addMusicServiceEventListener(libraryViewModel)
         mainActivity.setSupportActionBar(toolbar)
         mainActivity.supportActionBar?.title = null
         enterTransition = MaterialFadeThrough()
@@ -111,16 +115,18 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
         setUpRecyclerView()
         setUpAdapter()
         setUpTitle()
-        requireActivity().onBackPressedDispatcher.addCallback(
-            viewLifecycleOwner,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (!handleBackPress()) {
-                        remove()
-                        requireActivity().onBackPressedDispatcher.onBackPressed()
-                    }
+        // the page stays alive while hidden, so it must only take "back" while it is on screen
+        val callback = object : OnBackPressedCallback(!isHidden) {
+            override fun handleOnBackPressed() {
+                if (!handleBackPress()) {
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
+                    isEnabled = !isHidden
                 }
-            })
+            }
+        }
+        backCallback = callback
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
         if (savedInstanceState == null) {
             switchToFileAdapter()
             setCrumb(
@@ -145,6 +151,19 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
         super.onSaveInstanceState(outState)
         if (_binding != null) {
             outState.putParcelable(CRUMBS, binding.breadCrumbs.stateWrapper)
+        }
+    }
+
+    private var backCallback: OnBackPressedCallback? = null
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        backCallback?.isEnabled = !hidden
+        if (!hidden && view != null) {
+            // another page may have taken the action bar while this one was hidden
+            mainActivity.setSupportActionBar(toolbar)
+            mainActivity.supportActionBar?.title = null
+            setUpTitle()
         }
     }
 
@@ -178,7 +197,7 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
     }
 
     override fun onFileMenuClicked(file: File, view: View) {
-        val popupMenu = PopupMenu(requireActivity(), view)
+        val popupMenu = GlassPopupMenu(requireActivity(), view)
         if (file.isDirectory) {
             popupMenu.inflate(R.menu.menu_item_directory)
             popupMenu.setOnMenuItemClickListener { item: MenuItem ->
@@ -398,10 +417,33 @@ class FoldersFragment : AbsMainActivityFragment(R.layout.fragment_folder),
         checkForMargins()
     }
 
+    private var defaultBottomPadding = -1
+    private var defaultClipToPadding = true
+
     private fun checkForMargins() {
+        val list = binding.recyclerView
+        if (defaultBottomPadding < 0) {
+            defaultBottomPadding = list.paddingBottom
+            defaultClipToPadding = list.clipToPadding
+        }
         if (mainActivity.isBottomNavVisible) {
-            binding.recyclerView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = dip(R.dimen.bottom_nav_height)
+            if (PreferenceUtil.glassEnabled) {
+                // Glass bar: the list keeps going under the floating bar and mini player (so there
+                // is something to blur) instead of stopping above them. The padding lets the
+                // last item scroll up clear of both.
+                val inset = ViewCompat.getRootWindowInsets(list)
+                    ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                list.updateLayoutParams<ViewGroup.MarginLayoutParams> { bottomMargin = 0 }
+                list.clipToPadding = false
+                list.updatePadding(
+                    bottom = defaultBottomPadding + dip(R.dimen.bottom_nav_mini_player_height) + inset
+                )
+            } else {
+                list.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = dip(R.dimen.bottom_nav_height)
+                }
+                list.clipToPadding = defaultClipToPadding
+                list.updatePadding(bottom = defaultBottomPadding)
             }
         }
     }

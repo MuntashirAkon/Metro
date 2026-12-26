@@ -15,11 +15,17 @@
 package code.name.monkey.retromusic.activities
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.Navigator
 import androidx.navigation.contains
+import androidx.navigation.fragment.FragmentNavigator
 import androidx.navigation.ui.setupWithNavController
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.activities.base.AbsSlidingMusicPanelActivity
@@ -29,6 +35,7 @@ import code.name.monkey.retromusic.helper.SearchQueryHelper.getSongs
 import code.name.monkey.retromusic.interfaces.IScrollHelper
 import code.name.monkey.retromusic.model.CategoryInfo
 import code.name.monkey.retromusic.model.Song
+import code.name.monkey.retromusic.navigation.KeepStateNavigator
 import code.name.monkey.retromusic.repository.PlaylistSongsLoader
 import code.name.monkey.retromusic.service.MusicService
 import code.name.monkey.retromusic.util.PreferenceUtil
@@ -45,13 +52,32 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        // تفعيل العرض الكامل للشاشة Edge-to-Edge وإزالة الشريط الأسود
+        setupEdgeToEdge()
+
         setTaskDescriptionColorAuto()
-        hideStatusBar()
         updateTabs()
 
         setupNavigationController()
+        setupDrawerMenu()
+        // reload the library (Recently added, ...) when the device's music changes
+        addMusicServiceEventListener(libraryViewModel)
 
         WhatsNewFragment.showChangeLog(this)
+    }
+
+    /**
+     * تجعل المحتوى يمتد بالكامل خلف الـ Status Bar وتزيل أي خطوط أو أشرطة سوداء
+     */
+    private fun setupEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
     }
 
     private fun setupNavigationController() {
@@ -75,8 +101,18 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
                 } else categoryInfo.category.id
             )
         }
+        // the bottom bar pages are built once, behind the splash screen, and kept until the app closes
+        val navigator = navController.navigatorProvider
+            .getNavigator<Navigator<FragmentNavigator.Destination>>("fragment") as KeepStateNavigator
+        navigator.tabIds = PreferenceUtil.libraryCategory
+            .filter { it.visible }
+            .take(5)
+            .map { it.category.id }
+            .toSet()
         navController.graph = navGraph
+        navigator.preloadTabs(navGraph)
         navigationView.setupWithNavController(navController)
+        
         // Scroll Fragment to top
         navigationView.setOnItemReselectedListener {
             currentFragment(R.id.fragment_container).apply {
@@ -86,6 +122,8 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
             }
         }
         navController.addOnDestinationChangedListener { _, destination, _ ->
+            // DetailPrefetch.onDestination(...) is switched off: decoding the big header picture
+            // during the opening animation made it stutter on a modest phone.
             if (destination.id == navGraph.startDestinationId) {
                 currentFragment(R.id.fragment_container)?.enterTransition = null
             }
@@ -106,6 +144,18 @@ class MainActivity : AbsSlidingMusicPanelActivity() {
                     animate = true
                 ) // Hide Bottom Navigation Bar
             }
+        }
+    }
+
+    private fun setupDrawerMenu() {
+        drawerNavigationView.setNavigationItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.drawer_settings -> {
+                    closeDrawer()
+                    findNavController(R.id.fragment_container).navigate(R.id.settings_fragment)
+                }
+            }
+            true
         }
     }
 

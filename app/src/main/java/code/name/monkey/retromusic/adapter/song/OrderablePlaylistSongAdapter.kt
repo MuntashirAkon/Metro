@@ -25,8 +25,11 @@ import code.name.monkey.retromusic.db.toSongEntity
 import code.name.monkey.retromusic.db.toSongsEntity
 import code.name.monkey.retromusic.dialogs.RemoveSongFromPlaylistDialog
 import code.name.monkey.retromusic.fragments.LibraryViewModel
+import code.name.monkey.retromusic.glide.RetroGlideExtension
+import code.name.monkey.retromusic.glide.RetroGlideExtension.songCoverOptions
 import code.name.monkey.retromusic.model.Song
 import code.name.monkey.retromusic.util.ViewUtil
+import com.bumptech.glide.Glide
 import com.h6ah4i.android.widget.advrecyclerview.draggable.DraggableItemAdapter
 import com.h6ah4i.android.widget.advrecyclerview.draggable.ItemDraggableRange
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +111,7 @@ class OrderablePlaylistSongAdapter(
 
     override fun onMoveItem(fromPosition: Int, toPosition: Int) {
         dataSet.add(toPosition, dataSet.removeAt(fromPosition))
+        orderChanged = true
     }
 
     override fun onGetItemDraggableRange(holder: ViewHolder, position: Int): ItemDraggableRange? {
@@ -126,7 +130,23 @@ class OrderablePlaylistSongAdapter(
         notifyDataSetChanged()
     }
 
+    // item_queue has no paletteColorContainer / mask, so the palette that SongAdapter extracts
+    // from every cover would be thrown away: plain cover load instead (same as SimpleSongAdapter)
+    override fun loadAlbumCover(song: Song, holder: SongAdapter.ViewHolder) {
+        val image = holder.image ?: return
+        Glide.with(activity)
+            .asDrawable()
+            .songCoverOptions(song)
+            .load(RetroGlideExtension.getSongModel(song))
+            .into(image)
+    }
+
+    // Rewriting an unchanged playlist on every exit reloads other pages during the animation
+    private var orderChanged = false
+
     fun saveSongs(playlistEntity: PlaylistEntity) {
+        if (!orderChanged) return
+        orderChanged = false
         activity.lifecycleScope.launch(Dispatchers.IO) {
             libraryViewModel.insertSongs(dataSet.toSongsEntity(playlistEntity))
         }

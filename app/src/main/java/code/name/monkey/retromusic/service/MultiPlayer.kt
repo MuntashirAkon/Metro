@@ -202,16 +202,26 @@ class MultiPlayer(context: Context) : LocalPlayback(context) {
      */
     override fun seek(whereto: Int, force: Boolean): Int {
         return try {
-            mCurrentMediaPlayer.seekTo(whereto)
+            mCurrentMediaPlayer.seekExact(whereto)
             whereto
         } catch (e: IllegalStateException) {
             -1
         }
     }
 
+    private var lastVolume = 1f
+
+    override fun refreshSpatialEffects() {
+        try {
+            mCurrentMediaPlayer.setVolume(lastVolume * SpatialFx.left(), lastVolume * SpatialFx.right())
+        } catch (_: Exception) {
+        }
+    }
+
     override fun setVolume(vol: Float): Boolean {
+        lastVolume = vol
         return try {
-            mCurrentMediaPlayer.setVolume(vol, vol)
+            mCurrentMediaPlayer.setVolume(vol * SpatialFx.left(), vol * SpatialFx.right())
             true
         } catch (e: IllegalStateException) {
             false
@@ -274,5 +284,19 @@ class MultiPlayer(context: Context) : LocalPlayback(context) {
 
     companion object {
         val TAG: String = MultiPlayer::class.java.simpleName
+    }
+}
+
+/**
+ * MediaPlayer.seekTo(ms) lands on the sync frame BEFORE the requested time (SEEK_PREVIOUS_SYNC),
+ * which can be a second or more early on some files (AAC / M4A, MP3 without a table). The
+ * lyrics were then lined up to the requested time while the sound was somewhere before it.
+ * SEEK_CLOSEST (Android 8+) lands on the requested time.
+ */
+fun MediaPlayer.seekExact(millis: Int) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        seekTo(millis.toLong(), MediaPlayer.SEEK_CLOSEST)
+    } else {
+        seekTo(millis)
     }
 }

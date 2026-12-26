@@ -60,7 +60,8 @@ inline fun <reified T : Any> Fragment.extraNotNull(key: String, default: T? = nu
 fun AppCompatActivity.currentFragment(navHostId: Int): Fragment? {
     val navHostFragment: NavHostFragment =
         supportFragmentManager.findFragmentById(navHostId) as NavHostFragment
-    return navHostFragment.childFragmentManager.fragments.firstOrNull()
+    val manager = navHostFragment.childFragmentManager
+    return manager.primaryNavigationFragment ?: manager.fragments.firstOrNull { !it.isHidden }
 }
 
 @Suppress("UNCHECKED_CAST")

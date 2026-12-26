@@ -14,12 +14,19 @@
  */
 package code.name.monkey.retromusic.fragments.albums
 
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.*
+import android.view.animation.Animation
+import android.view.animation.AnimationUtils
 import androidx.core.os.bundleOf
-import androidx.navigation.fragment.FragmentNavigatorExtras
+import androidx.core.view.updatePadding
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import code.name.monkey.retromusic.EXTRA_ALBUM_ID
 import code.name.monkey.retromusic.R
 import code.name.monkey.retromusic.adapter.album.AlbumAdapter
@@ -32,17 +39,91 @@ import code.name.monkey.retromusic.interfaces.IAlbumClickListener
 import code.name.monkey.retromusic.service.MusicService
 import code.name.monkey.retromusic.util.PreferenceUtil
 import code.name.monkey.retromusic.util.RetroUtil
+import com.google.android.material.card.MaterialCardView
 
 class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridLayoutManager>(),
     IAlbumClickListener {
 
+    // true من ساعة ما بنفتح صفحة تفاصيل ألبوم لحد ما نرجع لهنا. بنستعمله عشان نفرّق بين
+    // "رجوع من تفاصيل الألبوم" (لازم انيميشن الرجوع) وبين فتح صفحة الألبومات عادي (بتاخد
+    // انيميشن الفتح الأساسي بتاعها من غير ما نلمسه).
+    private var openedAlbumDetails = false
+
+    // true من لحظة فتح تفاصيل ألبوم لحد أول onResume بعد الرجوع. بنستعمله عشان منعملش إعادة تحميل
+    // كاملة للمكتبة (forceReload) وإحنا راجعين - كانت بتشتغل في نفس وقت أنيميشن الرجوع وتتقل عليه.
+    private var returningFromDetails = false
+
+    // بصمة القايمة اللي اتعرضت فعلًا في الـ adapter الحالي. الـ adapter بيتبني من جديد مع كل
+    // onViewCreated، فبتتصفّر هناك. لو نفس القايمة جت تاني (بعد reload مثلًا) منعيدش ربط كل الصفوف.
+    private var appliedAlbumsSignature: Int? = null
+
+    private fun albumsSignature(albums: List<code.name.monkey.retromusic.model.Album>): Int =
+        albums.fold(albums.size) { acc, a ->
+            31 * (31 * (31 * acc + a.id.hashCode()) + a.songCount) + (a.title?.hashCode() ?: 0)
+        }
+
+
+    // الأنيميشن بيتحدد هنا بشكل صريح لكل حالة، فمبيحصلش تعارض مع أي أنيميشن أساسي للصفحة
+    override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
+        if (openedAlbumDetails) {
+            if (enter) {
+                // رجعنا من تفاصيل الألبوم: انيميشن الرجوع
+                openedAlbumDetails = false
+                return AnimationUtils.loadAnimation(requireContext(), R.anim.nav_slide_in_left)
+            } else {
+                // بنفتح تفاصيل الألبوم: الصفحة دي بتطلع لليسار
+                return AnimationUtils.loadAnimation(requireContext(), R.anim.nav_slide_out_left)
+            }
+        }
+        return super.onCreateAnimation(transit, enter, nextAnim)
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        // الـ base fragment بيحط transition (Fade Through) على الصفحة في كل مرة الـ view بيتبني من جديد،
+        // وده بيتنفذ بدل أنيميشن الرجوع. فلو راجعين من تفاصيل ألبوم بنشيله هنا، بعد ما الـ base يحطه.
+        // فتح الصفحة عادي بيفضل بالأنيميشن الأساسي لأن الشرط ده مش بيتحقق وقتها.
+        if (openedAlbumDetails) {
+            reenterTransition = null
+        }
+        applyAlbumGridPadding(itemLayoutRes())
+        disableItemRipple()
+        appliedAlbumsSignature = null
         libraryViewModel.getAlbums().observe(viewLifecycleOwner) {
+            val signature = albumsSignature(it)
+            if (signature == appliedAlbumsSignature) return@observe
+            appliedAlbumsSignature = signature
             if (it.isNotEmpty())
                 adapter?.swapDataSet(it)
             else
                 adapter?.swapDataSet(listOf())
+        }
+    }
+
+    // شيل الهالة (الـ ripple) اللي بتظهر لما تدوس على أي عنصر. بنصفّر لون أي RippleDrawable
+    // (foreground أو background) على العنصر وكل اللي جواه - mutate() الأول عشان الـ drawable
+    // بتاع الـ layout مشترك مع باقي الصفحات ومنأثرش عليهم. لون الـ ripple بس هو اللي بيتصفّر،
+    // فحالة التحديد المتعدد (activated) وباقي الـ layers بتفضل زي ما هي.
+    private fun disableItemRipple() {
+        val rv = recyclerView
+        rv.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(view: View) = stripRipple(view)
+            override fun onChildViewDetachedFromWindow(view: View) {}
+        })
+        for (i in 0 until rv.childCount) stripRipple(rv.getChildAt(i))
+    }
+
+    private fun stripRipple(view: View) {
+        val transparent = ColorStateList.valueOf(Color.TRANSPARENT)
+        (view as? MaterialCardView)?.rippleColor = transparent
+        (view.foreground as? RippleDrawable)?.let {
+            (it.mutate() as RippleDrawable).setColor(transparent)
+        }
+        (view.background as? RippleDrawable)?.let {
+            (it.mutate() as RippleDrawable).setColor(transparent)
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) stripRipple(view.getChildAt(i))
         }
     }
 
@@ -75,9 +156,29 @@ class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridL
         return AlbumAdapter(
             requireActivity(),
             dataSet,
-            itemLayoutRes(),
+            albumItemLayoutRes(itemLayoutRes()),
             this
         )
+    }
+
+    // ستايل الـ Grid العادي (item_grid) بيتعرض هنا بكارد ألبوم مخصوص شكله زي
+    // Oto Music (item_grid_album.xml). item_grid نفسه ماتغيرش لأنه مشترك مع
+    // شاشات تانية.
+    private fun albumItemLayoutRes(layoutRes: Int): Int {
+        return if (layoutRes == R.layout.item_grid) R.layout.item_grid_album else layoutRes
+    }
+
+    // Oto Music بيحط padding جانبي 8dp حوالين شبكة الألبومات كلها. بنطبقه
+    // هنا مع الكارد الجديد بس، وبيتشال لو غيّرت الستايل من المنيو.
+    private fun applyAlbumGridPadding(layoutRes: Int) {
+        if (view == null) return
+        val sidePadding = if (layoutRes == R.layout.item_grid) {
+            (8 * resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+        recyclerView.clipToPadding = false
+        recyclerView.updatePadding(left = sidePadding, right = sidePadding)
     }
 
     override fun setGridSize(gridSize: Int) {
@@ -118,6 +219,7 @@ class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridL
     }
 
     override fun saveLayoutRes(layoutRes: Int) {
+        applyAlbumGridPadding(layoutRes)
         PreferenceUtil.albumGridStyle = GridStyle.values().first { gridStyle ->
             gridStyle.layoutResId == layoutRes
         }
@@ -129,16 +231,24 @@ class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridL
         }
     }
 
+    // نفس أنيميشن الدخول/الخروج بتاع صفحة الفنان بالظبط (nav_slide_*)، بدل
+    // الـ Shared Element القديمة اللي مبقتش منطقية بعد ما بقى هيدر صفحة
+    // الألبوم edge-to-edge (مفيش كارت تربيعي نقل منه/له).
     override fun onAlbumClick(albumId: Long, view: View) {
+        val navOptions = NavOptions.Builder()
+            .setEnterAnim(R.anim.nav_slide_in_right)
+            .setExitAnim(R.anim.nav_slide_out_left)
+            .setPopEnterAnim(R.anim.nav_slide_in_left)
+            .setPopExitAnim(R.anim.nav_slide_out_right)
+            .build()
+
+        openedAlbumDetails = true
+        returningFromDetails = true
         findNavController().navigate(
             R.id.albumDetailsFragment,
             bundleOf(EXTRA_ALBUM_ID to albumId),
-            null,
-            FragmentNavigatorExtras(
-                view to albumId.toString()
-            )
+            navOptions
         )
-        reenterTransition = null
     }
 
     override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {
@@ -151,6 +261,14 @@ class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridL
         val layoutItem = menu.findItem(R.id.action_layout_type)
         setupLayoutMenu(layoutItem.subMenu!!)
         setUpSortOrderMenu(menu.findItem(R.id.action_sort_order).subMenu!!)
+        setupIncludeSinglesMenu(menu)
+    }
+
+    private fun setupIncludeSinglesMenu(menu: Menu) {
+        menu.add(0, R.id.action_include_singles, 0, "Include singles").apply {
+            isCheckable = true
+            isChecked = PreferenceUtil.includeSingles
+        }
     }
 
     private fun setUpSortOrderMenu(
@@ -258,7 +376,22 @@ class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridL
         if (handleSortOrderMenuItem(item)) {
             return true
         }
+        if (handleIncludeSinglesMenu(item)) {
+            return true
+        }
         return super.onMenuItemSelected(item)
+    }
+
+    private fun handleIncludeSinglesMenu(item: MenuItem): Boolean {
+        return if (item.itemId == R.id.action_include_singles) {
+            val newValue = !item.isChecked
+            PreferenceUtil.includeSingles = newValue
+            item.isChecked = newValue
+            libraryViewModel.forceReload(ReloadType.Albums)
+            true
+        } else {
+            false
+        }
     }
 
     private fun handleSortOrderMenuItem(
@@ -324,7 +457,13 @@ class AlbumsFragment : AbsRecyclerViewCustomGridSizeFragment<AlbumAdapter, GridL
 
     override fun onResume() {
         super.onResume()
-        libraryViewModel.forceReload(ReloadType.Albums)
+        // راجعين من تفاصيل ألبوم: القايمة موجودة بالفعل ومحدّثة (الـ ViewModel بيتحدث لوحده مع أي
+        // تغيير في المكتبة)، فمنعيدش تحميلها من MediaStore وإحنا في نص الأنيميشن
+        if (returningFromDetails) {
+            returningFromDetails = false
+        } else {
+            libraryViewModel.forceReload(ReloadType.Albums)
+        }
     }
 
     override fun onPause() {

@@ -42,6 +42,7 @@ interface RoomRepository {
     suspend fun isSongFavorite(context: Context, songId: Long): Boolean
     fun checkPlaylistExists(playListId: Long): LiveData<Boolean>
     fun getPlaylist(playlistId: Long): LiveData<PlaylistWithSongs>
+    suspend fun refreshPlaylistSongs(library: List<Song>)
 }
 
 class RealRoomRepository(
@@ -56,6 +57,24 @@ class RealRoomRepository(
     @WorkerThread
     override suspend fun checkPlaylistExists(playlistName: String): List<PlaylistEntity> =
         playlistDao.playlist(playlistName)
+
+    /** Playlists and favourites hold a copy of the tags: bring it up to date with the library. */
+    @WorkerThread
+    override suspend fun refreshPlaylistSongs(library: List<Song>) {
+        val songs = library.associateBy { it.id }
+        val changed = playlistDao.allPlaylistSongs().mapNotNull { old ->
+            val new = songs[old.id] ?: return@mapNotNull null
+            if (new.dateModified == old.dateModified && new.title == old.title &&
+                new.artistName == old.artistName && new.albumName == old.albumName
+            ) return@mapNotNull null
+            SongEntity(
+                old.songPrimaryKey, old.playlistCreatorId, new.id, new.title, new.trackNumber,
+                new.year, new.duration, new.data, new.dateModified, new.albumId, new.albumName,
+                new.artistId, new.artistName, new.composer, new.albumArtist
+            )
+        }
+        if (changed.isNotEmpty()) playlistDao.updateSongs(changed)
+    }
 
     @WorkerThread
     override suspend fun playlists(): List<PlaylistEntity> = playlistDao.playlists()

@@ -20,6 +20,10 @@ import android.view.View
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import code.name.monkey.retromusic.*
+import code.name.monkey.retromusic.animatedcover.FullCoverController
+import code.name.monkey.retromusic.animatedcover.SpotifyCanvasResolver
+import code.name.monkey.retromusic.lyrics.translate.LyricsTranslator
+import code.name.monkey.retromusic.lyrics.translate.TranslationKeysDialog
 import code.name.monkey.retromusic.util.PreferenceUtil
 
 /**
@@ -43,6 +47,44 @@ class NowPlayingSettingsFragment : AbsSettingsFragment(),
         addPreferencesFromResource(R.xml.pref_now_playing_screen)
     }
 
+    /** The "AI translation keys" row opens the key list; its summary tells how many are saved. */
+    private fun setupTranslationKeys() {
+        val preference: Preference? = findPreference(LYRICS_TRANSLATION_API_KEY)
+        preference?.setOnPreferenceClickListener {
+            TranslationKeysDialog.show(requireContext()) { updateTranslationKeysSummary() }
+            true
+        }
+        updateTranslationKeysSummary()
+    }
+
+    private fun updateTranslationKeysSummary() {
+        val preference: Preference? = findPreference(LYRICS_TRANSLATION_API_KEY)
+        val keys = PreferenceUtil.lyricsTranslationApiKeys
+        preference?.summary = if (keys.isEmpty()) {
+            getString(R.string.pref_summary_lyrics_translation_key)
+        } else {
+            keys.groupingBy { LyricsTranslator.providerName(it) }.eachCount()
+                .entries.joinToString(" · ") { "${it.key} ×${it.value}" }
+        }
+    }
+
+    /** Under the Canvas switch: what the last lookup that found nothing ran into, to see why. */
+    private fun updateSpotifyCanvasSummary() {
+        val preference: Preference? = findPreference(FullCoverController.CANVAS_PREF_KEY)
+        val last = SpotifyCanvasResolver.get(requireContext()).lastDiagnostic()
+        val base = getString(R.string.pref_summary_spotify_canvas)
+        preference?.summary = if (last.isNullOrBlank()) {
+            base
+        } else {
+            base + "\n" + getString(R.string.pref_spotify_canvas_last_lookup, last)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateSpotifyCanvasSummary()
+    }
+
     private fun updateAlbumCoverStyleSummary() {
         val preference: Preference? = findPreference(ALBUM_COVER_STYLE)
         preference?.setSummary(PreferenceUtil.albumCoverStyle.titleRes)
@@ -56,6 +98,8 @@ class NowPlayingSettingsFragment : AbsSettingsFragment(),
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         PreferenceUtil.registerOnSharedPreferenceChangedListener(this)
+        setupTranslationKeys()
+        updateSpotifyCanvasSummary()
         val preference: Preference? = findPreference(ALBUM_COVER_TRANSFORM)
         preference?.setOnPreferenceChangeListener { albumPrefs, newValue ->
             setSummary(albumPrefs, newValue)
@@ -72,6 +116,7 @@ class NowPlayingSettingsFragment : AbsSettingsFragment(),
         when (key) {
             NOW_PLAYING_SCREEN_ID -> updateNowPlayingScreenSummary()
             ALBUM_COVER_STYLE -> updateAlbumCoverStyleSummary()
+            LYRICS_TRANSLATION_API_KEY -> updateTranslationKeysSummary()
             CIRCULAR_ALBUM_ART, CAROUSEL_EFFECT -> invalidateSettings()
         }
     }

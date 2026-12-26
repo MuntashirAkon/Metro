@@ -60,7 +60,6 @@ android {
     }
 }
 
-
 dependencies {
     implementation project(':appthemehelper')
     implementation "androidx.gridlayout:gridlayout:1.0.0"
@@ -123,10 +122,30 @@ dependencies {
     implementation "dev.chrisbanes.insetter:insetter:0.6.1"
 
     implementation 'com.github.Adonai:jaudiotagger:2.3.15'
+    // Tag editing (native TagLib 1.0.0-alpha17), built from source by the workflow
+    implementation files('libs/taglib.aar')
     implementation 'com.r0adkll:slidableactivity:2.1.0'
     implementation 'com.heinrichreimersoftware:material-intro:2.0.0'
     implementation 'com.github.dhaval2404:imagepicker:2.1'
     implementation 'me.zhanghai.android.fastscroll:library:1.2.0'
     implementation 'cat.ereza:customactivityoncrash:2.4.0'
     implementation 'me.tankery.lib:circularSeekBar:1.4.2'
+
+    // =========================================================
+    // المكتبات المضافة لتشغيل فيديوهات الغلاف (Animated Artwork)
+    // =========================================================
+    def media3_version = "1.0.2"
+    implementation "androidx.media3:media3-exoplayer:$media3_version"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3_version"
+    implementation "androidx.media3:media3-ui:$media3_version"
+
+    implementation "com.squareup.okhttp3:okhttp:4.10.0"
+
+    // Karaoke: runs the vocal separation model
+    implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+    implementation 'org.tensorflow:tensorflow-lite-gpu:2.16.1'
+    implementation 'org.tensorflow:tensorflow-lite-gpu-api:2.16.1'
+
+    // Glass effect (backdrop blur)
+    implementation 'com.github.Dimezis:BlurView:version-2.0.3'
 }
